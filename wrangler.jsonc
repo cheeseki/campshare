@@ -7,15 +7,12 @@
     "directory": "./public",
     "binding": "ASSETS",
     "run_worker_first": ["/api/*"]
-  }
-  // Bind your Cloudflare D1 database as "DB" in Cloudflare Dashboard
-  // (Worker -> Settings -> Bindings -> Add -> D1 Database -> Variable name: DB),
-  // or add it here once created:
-  // "d1_databases": [
-  //   {
-  //     "binding": "DB",
-  //     "database_name": "campshare-db",
-  //     "database_id": "<your-d1-database-id>"
-  //   }
-  // ]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "campshare-db",
+      "database_id": "e397942c-ac35-435b-86d4-e3e775cd10e4"
+    }
+  ]
 }
