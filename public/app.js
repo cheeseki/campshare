@@ -775,9 +775,24 @@
     document.getElementById('fEndDate').value = iso(end);
   }
 
+  function resetPostForm() {
+    document.getElementById('postForm').reset();
+    state.selectedLocation = null;
+    state.formSpots = 1;
+    state.formRoomType = 'flexible';
+    state.formTags = [...SPORT_CONFIG[state.sport].defaultTags];
+    document.getElementById('spotsValue').textContent = '1';
+    document.querySelectorAll('#roomTypeSelector .preset-chip').forEach((b) =>
+      b.classList.toggle('active', b.getAttribute('data-room') === 'flexible')
+    );
+    document.getElementById('postFormError').style.display = 'none';
+    closeLocationDropdown();
+    initDefaultDates();
+  }
+
   function openCreateForm(role) {
     state.formRole = role;
-    document.getElementById('postFormError').style.display = 'none';
+    resetPostForm();
     updatePostRoleLabels();
     renderPostPresetsAndTags();
     switchView('post');
@@ -936,21 +951,45 @@
       const errEl = document.getElementById('postFormError');
       errEl.style.display = 'none';
 
+      const showFormError = (msg) => {
+        errEl.textContent = msg;
+        errEl.style.display = 'block';
+        errEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        showToast(msg);
+      };
+
+      const title = document.getElementById('fTitle').value.trim();
       const startDate = document.getElementById('fStartDate').value;
       const endDate = document.getElementById('fEndDate').value;
-      if (startDate && endDate && endDate <= startDate) {
-        errEl.textContent = t('errEndAfterStart');
-        errEl.style.display = 'block';
-        return;
-      }
-
       const locationValue = (state.selectedLocation && state.selectedLocation.name)
         ? state.selectedLocation.name
         : document.getElementById('fCrag').value.trim();
+      const displayName = document.getElementById('fDisplayName').value.trim();
+      const contact = document.getElementById('fContact').value.trim();
+      const passcode = document.getElementById('fPasscode').value.trim();
 
+      if (!title) {
+        showFormError(t('errTitleRequired'));
+        return;
+      }
       if (!locationValue) {
-        errEl.textContent = t('locationRequiredErr');
-        errEl.style.display = 'block';
+        showFormError(t('locationRequiredErr'));
+        return;
+      }
+      if (!startDate || !endDate || endDate <= startDate) {
+        showFormError(t('errEndAfterStart'));
+        return;
+      }
+      if (!displayName) {
+        showFormError(t('errNameRequired'));
+        return;
+      }
+      if (!contact) {
+        showFormError(t('errContactRequired'));
+        return;
+      }
+      if (passcode.length < 3) {
+        showFormError(t('errPasscodeShort'));
         return;
       }
 
@@ -959,11 +998,10 @@
       submitBtn.textContent = t('submittingBtn');
 
       const priceRaw = document.getElementById('fPrice').value.trim();
-      const passcode = document.getElementById('fPasscode').value.trim();
       const payload = {
         sport: state.sport,
         role: state.formRole,
-        title: document.getElementById('fTitle').value.trim(),
+        title,
         crag: locationValue,
         start_date: startDate,
         end_date: endDate,
@@ -972,30 +1010,41 @@
         room_type: state.formRoomType,
         tags: state.formTags,
         notes: document.getElementById('fNotes').value.trim(),
-        display_name: document.getElementById('fDisplayName').value.trim(),
-        contact: document.getElementById('fContact').value.trim(),
+        display_name: displayName,
+        contact,
         passcode
       };
 
       try {
-        await api('/api/listings', {
+        const createdRes = await api('/api/listings', {
           method: 'POST',
           body: JSON.stringify(payload)
         });
         showToast(t('toastCreated'));
-        document.getElementById('postForm').reset();
-        state.selectedLocation = null;
-        state.formSpots = 1;
-        document.getElementById('spotsValue').textContent = '1';
-        state.formTags = [...SPORT_CONFIG[state.sport].defaultTags];
-        initDefaultDates();
+        resetPostForm();
         loadLocations();
-        renderPostPresetsAndTags();
+        loadStats();
+
+        state.activePasscode = passcode;
+        state.entries = [{
+          listing: createdRes.listing,
+          matches: createdRes.matches || []
+        }];
         document.getElementById('lookupPasscodeInput').value = passcode;
-        await lookupByPasscode(passcode);
+        switchView('results');
+
+        // Background refresh in case user already has other entries under the same passcode
+        api('/api/lookup', {
+          method: 'POST',
+          body: JSON.stringify({ passcode })
+        }).then((lookupRes) => {
+          if (state.activePasscode === passcode && lookupRes.entries && lookupRes.entries.length) {
+            state.entries = lookupRes.entries;
+            if (state.view === 'results') renderResults();
+          }
+        }).catch(() => {});
       } catch (err) {
-        errEl.textContent = err.message;
-        errEl.style.display = 'block';
+        showFormError(err.message);
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = t('submitPostBtn');

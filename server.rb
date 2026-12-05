@@ -156,7 +156,7 @@ class Database
   end
 
   def today_iso
-    Time.now.utc.strftime('%Y-%m-%d')
+    (Time.now.utc - 86_400).strftime('%Y-%m-%d')
   end
 
   def hash_passcode(passcode)

@@ -140,7 +140,8 @@ function locationsMatch(locA, locB, sport) {
 }
 
 function todayIsoUtc() {
-  return new Date().toISOString().slice(0, 10);
+  // 1-day buffer so users in any timezone (UTC-12 to UTC+14) never hit premature expiry on check-out day
+  return new Date(Date.now() - 86400000).toISOString().slice(0, 10);
 }
 
 function parseIsoDay(str) {
