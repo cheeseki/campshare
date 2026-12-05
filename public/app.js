@@ -359,8 +359,9 @@
 
   function renderBrowseLocationOptions() {
     const select = document.getElementById('browseLocationSelect');
+    const roleListings = state.browseListings.filter((l) => l.role === state.browseRole);
     const locMap = new Map();
-    state.browseListings.forEach((l) => {
+    roleListings.forEach((l) => {
       const name = (l.crag || '').trim();
       if (!name) return;
       const key = name.toLowerCase();
@@ -376,7 +377,7 @@
     if (state.browseLocation && !uniqueLocs.some((x) => x.name.toLowerCase() === state.browseLocation.toLowerCase())) {
       state.browseLocation = '';
     }
-    const totalCount = state.browseListings.length;
+    const totalCount = roleListings.length;
     const allLabel = totalCount > 0
       ? `${t('browseFilterAllLocations')} (${totalCount})`
       : t('browseFilterAllLocations');
