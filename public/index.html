@@ -229,7 +229,13 @@
           </div>
 
           <div class="field">
-            <label for="fPasscode" data-i18n="fieldPasscode">Your Passcode</label>
+            <label for="fGroupCode" data-i18n="fieldGroupCode">Private Group Code (optional)</label>
+            <input id="fGroupCode" type="text" maxlength="40" autocomplete="off" data-i18n-placeholder="fieldGroupCodePh" />
+            <div class="field-help" data-i18n="fieldGroupCodeHelp"></div>
+          </div>
+
+          <div class="field">
+            <label for="fPasscode" data-i18n="fieldPasscode">Your Personal Passcode</label>
             <input id="fPasscode" type="text" minlength="3" maxlength="40" autocomplete="off" required data-i18n-placeholder="fieldPasscodePh" />
             <div class="field-help" data-i18n="fieldPasscodeHelp"></div>
           </div>
@@ -269,6 +275,11 @@
 
         <div class="hero-card" style="padding:15px 16px;">
           <h2 id="browseHeaderTitle" style="margin:0;"></h2>
+          <p id="browseHeaderSub" style="display:none;margin-top:6px;"></p>
+          <div id="groupQuickActions" class="group-quick-actions" style="display:none;">
+            <button type="button" id="groupPostHostBtn" class="btn btn-sm btn-primary" style="width:auto;" data-i18n="postToGroupHostBtn">+ Post Room Here</button>
+            <button type="button" id="groupPostSeekerBtn" class="btn btn-sm btn-secondary" data-i18n="postToGroupSeekerBtn">+ Post Request Here</button>
+          </div>
         </div>
 
         <div class="browse-tabs" role="tablist">

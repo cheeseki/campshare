@@ -136,6 +136,8 @@ class Database
         notes TEXT NOT NULL DEFAULT '',
         contact TEXT NOT NULL,
         display_name TEXT NOT NULL,
+        group_code TEXT NOT NULL DEFAULT '',
+        group_code_normalized TEXT NOT NULL DEFAULT '',
         passcode_hash TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open', 'filled')),
         created_at TEXT NOT NULL,
@@ -145,14 +147,20 @@ class Database
       CREATE INDEX IF NOT EXISTS idx_listings_crag ON listings(crag_normalized);
     SQL
 
-    # Migrate existing DBs that don't have the sport column yet
     cols = exec_sql('PRAGMA table_info(listings);', json_output: true).map { |c| c['name'] }
     unless cols.include?('sport')
       exec_sql("ALTER TABLE listings ADD COLUMN sport TEXT NOT NULL DEFAULT 'climbing';")
     end
+    unless cols.include?('group_code')
+      exec_sql("ALTER TABLE listings ADD COLUMN group_code TEXT NOT NULL DEFAULT '';")
+    end
+    unless cols.include?('group_code_normalized')
+      exec_sql("ALTER TABLE listings ADD COLUMN group_code_normalized TEXT NOT NULL DEFAULT '';")
+    end
     exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_sport_status ON listings(sport, status);')
     exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_sport_status_end ON listings(sport, status, end_date);')
     exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_end_date ON listings(end_date);')
+    exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_group_end ON listings(group_code_normalized, status, end_date);')
   end
 
   def today_iso
@@ -177,13 +185,17 @@ class Database
     loc.to_s.strip.downcase.gsub(/[-_]+/, ' ').gsub(/\s+/, ' ')
   end
 
+  def normalize_group_code(code)
+    code.to_s.strip.downcase
+  end
+
   def locations_with_community
     catalog = {
       'climbing' => LOCATION_CATALOG['climbing'].map(&:dup),
       'ski' => LOCATION_CATALOG['ski'].map(&:dup)
     }
 
-    rows = exec_sql("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= #{sql_str(today_iso)};", json_output: true)
+    rows = exec_sql("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= #{sql_str(today_iso)} AND group_code_normalized = '';", json_output: true)
     rows.each do |r|
       sp = r['sport'] || 'climbing'
       next unless catalog.key?(sp)
@@ -227,6 +239,7 @@ class Database
       'notes' => row['notes'],
       'contact' => row['contact'],
       'display_name' => row['display_name'],
+      'group_code' => row['group_code'].to_s,
       'status' => row['status'],
       'created_at' => row['created_at'],
       'updated_at' => row['updated_at']
@@ -239,9 +252,10 @@ class Database
     0
   end
 
-  def list_all(sport: nil, role: nil, crag: nil, status: nil, q: nil, include_expired: false)
+  def list_all(sport: nil, role: nil, crag: nil, status: nil, q: nil, group_code: '', include_expired: false, all_groups: false)
     clauses = []
     clauses << "end_date >= #{sql_str(today_iso)}" unless include_expired
+    clauses << "group_code_normalized = #{sql_str(normalize_group_code(group_code))}" unless all_groups
     clauses << "sport = #{sql_str(sport)}" if sport && VALID_SPORTS.include?(sport)
     clauses << "role = #{sql_str(role)}" if role && VALID_ROLES.include?(role)
     clauses << "status = #{sql_str(status)}" if status && VALID_STATUSES.include?(status)
@@ -257,7 +271,7 @@ class Database
     where_sql = clauses.empty? ? '' : "WHERE #{clauses.join(' AND ')}"
     rows = exec_sql(<<~SQL, json_output: true)
       SELECT id, sport, role, title, crag, start_date, end_date, spots, price_per_night,
-             room_type, tags, notes, contact, display_name, status, created_at, updated_at
+             room_type, tags, notes, contact, display_name, group_code, status, created_at, updated_at
       FROM listings
       #{where_sql}
       ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END, start_date ASC, created_at DESC;
@@ -266,7 +280,7 @@ class Database
   end
 
   def find_by_id(id, include_secret: false)
-    cols = 'id, sport, role, title, crag, start_date, end_date, spots, price_per_night, room_type, tags, notes, contact, display_name, status, created_at, updated_at'
+    cols = 'id, sport, role, title, crag, start_date, end_date, spots, price_per_night, room_type, tags, notes, contact, display_name, group_code, status, created_at, updated_at'
     cols = "#{cols}, passcode_hash" if include_secret
     rows = exec_sql("SELECT #{cols} FROM listings WHERE id = #{sql_str(id)} LIMIT 1;", json_output: true)
     return nil if rows.empty?
@@ -341,9 +355,21 @@ class Database
       errors << 'Your name / nickname must be at most 50 chars.' if name.length > 50
     end
 
+    if data.key?('group_code') && !data['group_code'].nil?
+      gc = data['group_code'].to_s.strip
+      if !gc.empty? && (gc.length < 3 || gc.length > 40)
+        errors << 'Group code must be 3–40 characters (or leave blank for public).'
+      end
+    end
+
     unless partial
       passcode = data['passcode'].to_s.strip
-      errors << 'Passcode must be at least 3 characters.' if passcode.length < 3 || passcode.length > 40
+      gc = data['group_code'].to_s.strip
+      if passcode.length < 3 || passcode.length > 40
+        errors << 'Personal passcode must be at least 3 characters.'
+      elsif !gc.empty? && normalize_group_code(passcode) == normalize_group_code(gc)
+        errors << 'Personal edit passcode must be different from the group code.'
+      end
     end
 
     errors
@@ -360,13 +386,15 @@ class Database
     tags = Array(payload['tags']).map(&:to_s).select { |t| VALID_TAGS.include?(t) }.uniq
     room_type = VALID_ROOM_TYPES.include?(payload['room_type']) ? payload['room_type'] : 'flexible'
     crag = payload['crag'].to_s.strip
+    group_code = payload['group_code'].to_s.strip
+    group_code_norm = normalize_group_code(group_code)
     price = payload['price_per_night'].to_s.strip.empty? ? nil : Integer(payload['price_per_night'])
 
     exec_sql(<<~SQL)
       INSERT INTO listings (
         id, sport, role, title, crag, crag_normalized, start_date, end_date, spots,
         price_per_night, room_type, tags, notes, contact, display_name,
-        passcode_hash, status, created_at, updated_at
+        group_code, group_code_normalized, passcode_hash, status, created_at, updated_at
       ) VALUES (
         #{sql_str(id)},
         #{sql_str(sport)},
@@ -383,6 +411,8 @@ class Database
         #{sql_str(payload['notes'].to_s.strip[0, 1000])},
         #{sql_str(payload['contact'].to_s.strip)},
         #{sql_str(payload['display_name'].to_s.strip)},
+        #{sql_str(group_code)},
+        #{sql_str(group_code_norm)},
         #{sql_str(hash_passcode(payload['passcode'].to_s.strip))},
         'open',
         #{sql_str(now)},
@@ -502,6 +532,7 @@ class Database
   def evaluate_match(host, seeker)
     today = today_iso
     return nil unless host['sport'] == seeker['sport']
+    return nil unless normalize_group_code(host['group_code']) == normalize_group_code(seeker['group_code'])
     return nil unless host['status'] == 'open' && seeker['status'] == 'open'
     return nil if host['end_date'].to_s < today || seeker['end_date'].to_s < today
     return nil unless locations_match?(host['crag'], seeker['crag'], sport: host['sport'])
@@ -568,8 +599,8 @@ class Database
     }
   end
 
-  def compute_matches(sport: nil, listing_id: nil, crag: nil)
-    open_listings = list_all(sport: sport, status: 'open')
+  def compute_matches(sport: nil, listing_id: nil, crag: nil, group_code: '')
+    open_listings = list_all(sport: sport, status: 'open', group_code: group_code)
     hosts = open_listings.select { |l| l['role'] == 'host' }
     seekers = open_listings.select { |l| l['role'] == 'seeker' }
 
@@ -600,13 +631,13 @@ class Database
     matches.sort_by { |m| [-m['score'], -m['overlap_nights'], m['overlap_start']] }
   end
 
-  def lookup_by_passcode(passcode)
+  def lookup_by_code(passcode)
     code = passcode.to_s.strip
-    return [] if code.empty?
+    return nil if code.empty?
 
     rows = exec_sql(<<~SQL, json_output: true)
       SELECT id, sport, role, title, crag, start_date, end_date, spots, price_per_night,
-             room_type, tags, notes, contact, display_name, passcode_hash, status, created_at, updated_at
+             room_type, tags, notes, contact, display_name, group_code, passcode_hash, status, created_at, updated_at
       FROM listings
       WHERE end_date >= #{sql_str(today_iso)}
       ORDER BY created_at DESC;
@@ -615,18 +646,32 @@ class Database
     matched_listings = rows.select { |r| verify_passcode(code, r['passcode_hash']) }
                            .map { |r| format_listing(r) }
 
-    matched_listings.map do |listing|
-      matches = compute_matches(sport: listing['sport'], listing_id: listing['id'])
-      listing['match_count'] = matches.length
-      {
-        'listing' => listing,
-        'matches' => matches
+    if matched_listings.any?
+      entries = matched_listings.map do |listing|
+        matches = compute_matches(sport: listing['sport'], listing_id: listing['id'], group_code: listing['group_code'])
+        listing['match_count'] = matches.length
+        {
+          'listing' => listing,
+          'matches' => matches
+        }
+      end
+      return { 'mode' => 'personal', 'entries' => entries }
+    end
+
+    group_listings = list_all(status: 'open', group_code: code)
+    if group_listings.any?
+      return {
+        'mode' => 'group',
+        'group_code' => group_listings.first['group_code'],
+        'listings' => group_listings
       }
     end
+
+    nil
   end
 
   def stats_by_sport
-    open_all = list_all(status: 'open')
+    open_all = list_all(status: 'open', group_code: '')
     result = {}
     VALID_SPORTS.each do |sp|
       sub = open_all.select { |l| l['sport'] == sp }
@@ -689,25 +734,27 @@ def build_server(db, host: HOST, port: PORT)
       when ['POST', '/lookup']
         data = parse_json_body(req)
         if data.nil? || data['passcode'].to_s.strip.empty?
-          json_response(res, 400, { 'error' => 'Please enter your passcode.' })
+          json_response(res, 400, { 'error' => 'Please enter a passcode or group code.' })
           next
         end
-        entries = db.lookup_by_passcode(data['passcode'])
-        if entries.empty?
-          json_response(res, 404, { 'error' => 'No entry found for that passcode.' })
+        result = db.lookup_by_code(data['passcode'])
+        if result.nil?
+          json_response(res, 404, { 'error' => 'No entry or group found for that code.' })
         else
-          json_response(res, 200, { 'entries' => entries })
+          json_response(res, 200, result)
         end
 
       when ['GET', '/listings']
+        group_param = req.query['group_code'].to_s
         listings = db.list_all(
           sport: req.query['sport'],
           role: req.query['role'],
           crag: req.query['crag'],
           status: req.query['status'],
-          q: req.query['q']
+          q: req.query['q'],
+          group_code: group_param
         )
-        all_matches = db.compute_matches(sport: req.query['sport'])
+        all_matches = db.compute_matches(sport: req.query['sport'], group_code: group_param)
         counts = Hash.new(0)
         all_matches.each do |m|
           counts[m['host']['id']] += 1
@@ -726,7 +773,7 @@ def build_server(db, host: HOST, port: PORT)
         if errors.any?
           json_response(res, 400, { 'errors' => errors, 'error' => errors.first })
         else
-          matches = db.compute_matches(sport: listing['sport'], listing_id: listing['id'])
+          matches = db.compute_matches(sport: listing['sport'], listing_id: listing['id'], group_code: listing['group_code'])
           listing['match_count'] = matches.length
           json_response(res, 201, { 'listing' => listing, 'matches' => matches })
         end
@@ -761,7 +808,7 @@ def build_server(db, host: HOST, port: PORT)
             code, result = db.update_listing(id, data)
             case code
             when :ok
-              matches = db.compute_matches(sport: result['sport'], listing_id: id)
+              matches = db.compute_matches(sport: result['sport'], listing_id: id, group_code: result['group_code'])
               result['match_count'] = matches.length
               json_response(res, 200, { 'listing' => result, 'matches' => matches })
             when :not_found

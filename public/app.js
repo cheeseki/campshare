@@ -44,6 +44,7 @@
     selectedLocation: null,
     dropdownHighlight: -1,
     browseRole: 'host',
+    browseGroupCode: '',
     browseLocation: '',
     browseDate: '',
     browseSearch: '',
@@ -324,7 +325,7 @@
     document.getElementById('newHostSub').textContent = t(`newHostSub_${sp}`);
     document.getElementById('newSeekerSub').textContent = t(`newSeekerSub_${sp}`);
     document.getElementById('browseCardSub').textContent = t(`browseCardSub_${sp}`);
-    document.getElementById('browseHeaderTitle').textContent = t(`browseTitle_${sp}`);
+    updateBrowseHeader();
     document.getElementById('browseFilterLocLabel').textContent = t(
       sp === 'ski' ? 'browseFilterLocation_ski' : 'browseFilterLocation'
     );
@@ -336,10 +337,31 @@
     document.getElementById('fNotes').setAttribute('placeholder', t(`fieldNotesPh_${sp}`));
   }
 
+  function updateBrowseHeader() {
+    const titleEl = document.getElementById('browseHeaderTitle');
+    const subEl = document.getElementById('browseHeaderSub');
+    const actionsEl = document.getElementById('groupQuickActions');
+    if (state.browseGroupCode) {
+      titleEl.textContent = `🔒 ${t('groupBrowseTitle', { code: state.browseGroupCode })}`;
+      subEl.textContent = t('groupBrowseSub');
+      subEl.style.display = 'block';
+      actionsEl.style.display = 'flex';
+    } else {
+      titleEl.textContent = t(`browseTitle_${state.sport}`);
+      subEl.style.display = 'none';
+      actionsEl.style.display = 'none';
+    }
+  }
+
   async function loadBrowseListings(showToastMsg = false) {
     try {
-      const res = await api(`/api/listings?sport=${encodeURIComponent(state.sport)}&status=open`);
+      const qs = new URLSearchParams({ sport: state.sport, status: 'open' });
+      if (state.browseGroupCode) {
+        qs.set('group_code', state.browseGroupCode);
+      }
+      const res = await api(`/api/listings?${qs.toString()}`);
       state.browseListings = res.listings || [];
+      updateBrowseHeader();
       renderBrowseList();
       if (showToastMsg) showToast(t('toastRefreshed'));
     } catch (err) {
@@ -460,7 +482,7 @@
         </div>
       `;
       document.getElementById('browseEmptyPostBtn').addEventListener('click', () => {
-        openCreateForm(state.browseRole);
+        openCreateForm(state.browseRole, state.browseGroupCode);
       });
       return;
     }
@@ -505,12 +527,26 @@
               </button>
             </div>
           </div>
+
+          <div class="browse-card-footer">
+            <button type="button" class="btn btn-sm btn-secondary" data-author-manage="${escapeHtml(l.id)}">
+              🔑 ${escapeHtml(t('authorManageBtn'))}
+            </button>
+          </div>
         </article>
       `;
     }).join('');
 
     container.querySelectorAll('[data-copy-browse]').forEach((btn) => {
       btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy-browse')));
+    });
+
+    container.querySelectorAll('[data-author-manage]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-author-manage');
+        const listing = state.browseListings.find((x) => x.id === id);
+        if (listing) openEditModal(listing, { requirePasscode: true });
+      });
     });
   }
 
@@ -627,10 +663,34 @@
         method: 'POST',
         body: JSON.stringify({ passcode: code })
       });
+
+      if (res.mode === 'group') {
+        state.browseGroupCode = res.group_code || code;
+        state.browseLocation = '';
+        state.browseDate = '';
+        state.browseSearch = '';
+        document.getElementById('browseLocationSelect').value = '';
+        document.getElementById('browseDateInput').value = '';
+        document.getElementById('browseSearchInput').value = '';
+
+        const allGroupListings = res.listings || [];
+        const sports = [...new Set(allGroupListings.map((l) => l.sport))];
+        if (sports.length === 1 && SPORT_CONFIG[sports[0]]) {
+          setSport(sports[0]);
+        }
+        const activeSportListings = allGroupListings.filter((l) => l.sport === state.sport);
+        if (activeSportListings.every((l) => l.role === 'seeker') && activeSportListings.length > 0) {
+          state.browseRole = 'seeker';
+        } else {
+          state.browseRole = 'host';
+        }
+        switchView('browse');
+        return true;
+      }
+
       state.activePasscode = code;
       state.entries = res.entries || [];
 
-      // If all entries under this passcode belong to one sport, sync the active tab & theme automatically
       const sports = [...new Set(state.entries.map((e) => e.listing.sport))];
       if (sports.length === 1 && SPORT_CONFIG[sports[0]]) {
         setSport(sports[0]);
@@ -711,6 +771,7 @@
             <h3 class="card-title">${escapeHtml(listing.title)}</h3>
 
             <div class="entry-facts">
+              ${listing.group_code ? `<span class="group-pill-badge">🔒 ${escapeHtml(t('groupBadgePrefix'))} ${escapeHtml(listing.group_code)}</span>` : ''}
               <span class="entry-fact-pill">${cfg.locEmoji} ${escapeHtml(listing.crag)}</span>
               <span class="entry-fact-pill">📅 ${fmtDateShort(listing.start_date)} → ${fmtDateShort(listing.end_date)} (${escapeHtml(t('nightsCount', { n: listing.nights }))})</span>
               <span class="entry-fact-pill">${isHost ? '🛏' : '🎒'} ${escapeHtml(t(isHost ? 'spotsAvailable' : 'spotsNeeded', { n: listing.spots }))}</span>
@@ -726,6 +787,7 @@
             </div>
 
             <div class="entry-actions">
+              ${listing.group_code ? `<button type="button" class="btn btn-sm btn-ghost-light" data-open-group="${escapeHtml(listing.group_code)}">🔒 ${escapeHtml(t('viewGroupPostsBtn'))}</button>` : ''}
               <button type="button" class="btn btn-sm btn-ghost-light" data-edit-id="${escapeHtml(listing.id)}">
                 ✏️ ${escapeHtml(t('editBtn'))}
               </button>
@@ -745,6 +807,13 @@
 
     container.querySelectorAll('[data-copy]').forEach((btn) => {
       btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy')));
+    });
+
+    container.querySelectorAll('[data-open-group]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const gc = btn.getAttribute('data-open-group');
+        openBrowseView(gc);
+      });
     });
 
     container.querySelectorAll('[data-edit-id]').forEach((btn) => {
@@ -887,12 +956,26 @@
     document.getElementById(id).classList.remove('open');
   }
 
-  function openEditModal(listing) {
+  function openEditModal(listing, { requirePasscode = false } = {}) {
     const sp = listing.sport || 'climbing';
     const body = document.getElementById('editModalBody');
     body.innerHTML = `
+      ${requirePasscode ? `<p style="margin:0 0 12px;font-size:13px;color:var(--text-muted);">${escapeHtml(t('authorManagePrompt'))}</p>` : ''}
       <div id="editError" class="form-error"></div>
       <form id="editForm">
+        ${requirePasscode ? `
+          <div class="field">
+            <label for="ePasscode">${escapeHtml(t('authorPasscodeLabel'))}</label>
+            <input id="ePasscode" type="password" required placeholder="••••••" />
+          </div>
+          <div class="field">
+            <label for="eStatus">${escapeHtml(t('authorStatusLabel'))}</label>
+            <select id="eStatus">
+              <option value="open" ${listing.status === 'open' ? 'selected' : ''}>${escapeHtml(t('statusOpen'))}</option>
+              <option value="filled" ${listing.status === 'filled' ? 'selected' : ''}>${escapeHtml(t('statusFilled'))}</option>
+            </select>
+          </div>
+        ` : ''}
         <div class="field">
           <label for="eTitle">${escapeHtml(t('fieldTitle'))}</label>
           <input id="eTitle" type="text" value="${escapeHtml(listing.title)}" required />
@@ -929,17 +1012,22 @@
           <label for="eNotes">${escapeHtml(t('fieldNotes'))}</label>
           <textarea id="eNotes">${escapeHtml(listing.notes || '')}</textarea>
         </div>
-        <button type="submit" class="btn btn-primary">${escapeHtml(t('saveChangesBtn'))}</button>
+        <div style="display:flex;flex-direction:column;gap:8px;">
+          <button type="submit" class="btn btn-primary">${escapeHtml(t('saveChangesBtn'))}</button>
+          ${requirePasscode ? `<button type="button" id="eDeleteBtn" class="btn btn-danger">${escapeHtml(t('deleteBtn'))}</button>` : ''}
+        </div>
       </form>
     `;
 
     const errEl = document.getElementById('editError');
+    const getPasscode = () => (requirePasscode ? document.getElementById('ePasscode').value.trim() : state.activePasscode);
+
     document.getElementById('editForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       errEl.style.display = 'none';
       const priceRaw = document.getElementById('ePrice').value.trim();
       const payload = {
-        passcode: state.activePasscode,
+        passcode: getPasscode(),
         title: document.getElementById('eTitle').value.trim(),
         crag: document.getElementById('eCrag').value.trim(),
         start_date: document.getElementById('eStart').value,
@@ -949,6 +1037,9 @@
         contact: document.getElementById('eContact').value.trim(),
         notes: document.getElementById('eNotes').value.trim()
       };
+      if (requirePasscode) {
+        payload.status = document.getElementById('eStatus').value;
+      }
       try {
         await api(`/api/listings/${listing.id}`, {
           method: 'PUT',
@@ -956,12 +1047,42 @@
         });
         closeModal('editModal');
         showToast(t('toastSaved'));
-        await reloadCurrentPasscode();
+        if (requirePasscode) {
+          await loadBrowseListings();
+        } else {
+          await reloadCurrentPasscode();
+        }
       } catch (err) {
         errEl.textContent = err.message;
         errEl.style.display = 'block';
       }
     });
+
+    const delBtn = document.getElementById('eDeleteBtn');
+    if (delBtn) {
+      delBtn.addEventListener('click', async () => {
+        errEl.style.display = 'none';
+        const code = getPasscode();
+        if (!code) {
+          errEl.textContent = t('errEnterPasscode');
+          errEl.style.display = 'block';
+          return;
+        }
+        if (!window.confirm(t('confirmDeleteMsg'))) return;
+        try {
+          await api(`/api/listings/${listing.id}`, {
+            method: 'DELETE',
+            body: JSON.stringify({ passcode: code })
+          });
+          closeModal('editModal');
+          showToast(t('toastDeleted'));
+          await loadBrowseListings();
+        } catch (err) {
+          errEl.textContent = err.message;
+          errEl.style.display = 'block';
+        }
+      });
+    }
 
     openModal('editModal');
   }
@@ -990,12 +1111,28 @@
     initDefaultDates();
   }
 
-  function openCreateForm(role) {
+  function openCreateForm(role, presetGroupCode = '') {
     state.formRole = role;
     resetPostForm();
+    if (presetGroupCode) {
+      document.getElementById('fGroupCode').value = presetGroupCode;
+    }
     updatePostRoleLabels();
     renderPostPresetsAndTags();
     switchView('post');
+  }
+
+  function openBrowseView(groupCode = '') {
+    state.browseGroupCode = groupCode;
+    state.browseRole = 'host';
+    state.browseLocation = '';
+    state.browseDate = '';
+    state.browseSearch = '';
+    document.getElementById('browseLocationSelect').value = '';
+    document.getElementById('browseDateInput').value = '';
+    document.getElementById('browseSearchInput').value = '';
+    updateBrowseHeader();
+    switchView('browse');
   }
 
   function bindEvents() {
@@ -1032,18 +1169,11 @@
     document.getElementById('startHostBtn').addEventListener('click', () => openCreateForm('host'));
     document.getElementById('startSeekerBtn').addEventListener('click', () => openCreateForm('seeker'));
 
-    // Landing Choice 3 & Hero Stats Pill: Browse All Posts
-    const openBrowse = () => {
-      state.browseLocation = '';
-      state.browseDate = '';
-      state.browseSearch = '';
-      document.getElementById('browseLocationSelect').value = '';
-      document.getElementById('browseDateInput').value = '';
-      document.getElementById('browseSearchInput').value = '';
-      switchView('browse');
-    };
-    document.getElementById('openBrowseBtn').addEventListener('click', openBrowse);
-    document.getElementById('homeStatsPill').addEventListener('click', openBrowse);
+    // Landing Choice 3 & Hero Stats Pill: Browse All Public Posts
+    document.getElementById('openBrowseBtn').addEventListener('click', () => openBrowseView(''));
+    document.getElementById('homeStatsPill').addEventListener('click', () => openBrowseView(''));
+    document.getElementById('groupPostHostBtn').addEventListener('click', () => openCreateForm('host', state.browseGroupCode));
+    document.getElementById('groupPostSeekerBtn').addEventListener('click', () => openCreateForm('seeker', state.browseGroupCode));
 
     // Browse view controls
     document.getElementById('refreshBrowseBtn').addEventListener('click', () => loadBrowseListings(true));
@@ -1201,6 +1331,7 @@
         : document.getElementById('fCrag').value.trim();
       const displayName = document.getElementById('fDisplayName').value.trim();
       const contact = document.getElementById('fContact').value.trim();
+      const groupCode = document.getElementById('fGroupCode').value.trim();
       const passcode = document.getElementById('fPasscode').value.trim();
 
       if (!title) {
@@ -1219,8 +1350,16 @@
         showFormError(t('errContactRequired'));
         return;
       }
+      if (groupCode && (groupCode.length < 3 || groupCode.length > 40)) {
+        showFormError(t('errGroupCodeShort'));
+        return;
+      }
       if (passcode.length < 3) {
         showFormError(t('errPasscodeShort'));
+        return;
+      }
+      if (groupCode && groupCode.toLowerCase() === passcode.toLowerCase()) {
+        showFormError(t('errPasscodeSameAsGroup'));
         return;
       }
 
@@ -1243,6 +1382,7 @@
         notes: document.getElementById('fNotes').value.trim(),
         display_name: displayName,
         contact,
+        group_code: groupCode,
         passcode
       };
 

@@ -104,6 +104,10 @@ function normalizeLocation(loc) {
   return String(loc || '').trim().toLowerCase().replace(/[-_]+/g, ' ').replace(/\s+/g, ' ');
 }
 
+function normalizeGroupCode(code) {
+  return String(code || '').trim().toLowerCase();
+}
+
 function canonicalLocationName(sport, loc) {
   const norm = normalizeLocation(loc);
   if (!norm) return null;
@@ -185,6 +189,7 @@ function formatListing(row) {
     notes: row.notes || '',
     contact: row.contact,
     display_name: row.display_name,
+    group_code: row.group_code || '',
     status: row.status,
     created_at: row.created_at,
     updated_at: row.updated_at
@@ -246,10 +251,19 @@ function validatePayload(data, partial = false) {
     const name = String(data.display_name).trim();
     if (name.length > 50) errors.push('Your name / nickname must be at most 50 chars.');
   }
+  if (data.group_code !== undefined && data.group_code !== null) {
+    const gc = String(data.group_code).trim();
+    if (gc.length > 0 && (gc.length < 3 || gc.length > 40)) {
+      errors.push('Group code must be 3–40 characters (or leave blank for public).');
+    }
+  }
   if (!partial) {
     const passcode = String(data.passcode || '').trim();
+    const gc = String(data.group_code || '').trim();
     if (passcode.length < 3 || passcode.length > 40) {
-      errors.push('Passcode must be at least 3 characters.');
+      errors.push('Personal passcode must be at least 3 characters.');
+    } else if (gc && normalizeGroupCode(passcode) === normalizeGroupCode(gc)) {
+      errors.push('Personal edit passcode must be different from the group code.');
     }
   }
 
@@ -259,6 +273,7 @@ function validatePayload(data, partial = false) {
 function evaluateMatch(host, seeker) {
   const today = todayIsoUtc();
   if (host.sport !== seeker.sport) return null;
+  if (normalizeGroupCode(host.group_code) !== normalizeGroupCode(seeker.group_code)) return null;
   if (host.status !== 'open' || seeker.status !== 'open') return null;
   if (host.end_date < today || seeker.end_date < today) return null;
   if (!locationsMatch(host.crag, seeker.crag, host.sport)) return null;
@@ -338,6 +353,8 @@ async function insertListingRow(db, data) {
     : [];
   const roomType = VALID_ROOM_TYPES.includes(data.room_type) ? data.room_type : 'flexible';
   const crag = String(data.crag).trim();
+  const groupCode = String(data.group_code || '').trim();
+  const groupCodeNorm = normalizeGroupCode(groupCode);
   const price =
     data.price_per_night === null || data.price_per_night === undefined || String(data.price_per_night).trim() === ''
       ? null
@@ -349,8 +366,8 @@ async function insertListingRow(db, data) {
       `INSERT INTO listings (
         id, sport, role, title, crag, crag_normalized, start_date, end_date, spots,
         price_per_night, room_type, tags, notes, contact, display_name,
-        passcode_hash, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`
+        group_code, group_code_normalized, passcode_hash, status, created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`
     )
     .bind(
       id,
@@ -368,6 +385,8 @@ async function insertListingRow(db, data) {
       String(data.notes || '').trim().slice(0, 1000),
       String(data.contact).trim(),
       String(data.display_name || '').trim(),
+      groupCode,
+      groupCodeNorm,
       passcodeHash,
       now,
       now
@@ -399,6 +418,8 @@ async function ensureInitialized(db) {
             notes TEXT NOT NULL DEFAULT '',
             contact TEXT NOT NULL,
             display_name TEXT NOT NULL,
+            group_code TEXT NOT NULL DEFAULT '',
+            group_code_normalized TEXT NOT NULL DEFAULT '',
             passcode_hash TEXT NOT NULL,
             status TEXT NOT NULL DEFAULT 'open',
             created_at TEXT NOT NULL,
@@ -407,9 +428,19 @@ async function ensureInitialized(db) {
         )
         .run();
 
+      const info = await db.prepare('PRAGMA table_info(listings)').all();
+      const cols = new Set((info.results || []).map((c) => c.name));
+      if (!cols.has('group_code')) {
+        await db.prepare("ALTER TABLE listings ADD COLUMN group_code TEXT NOT NULL DEFAULT ''").run();
+      }
+      if (!cols.has('group_code_normalized')) {
+        await db.prepare("ALTER TABLE listings ADD COLUMN group_code_normalized TEXT NOT NULL DEFAULT ''").run();
+      }
+
       await db.prepare('CREATE INDEX IF NOT EXISTS idx_listings_sport_status ON listings(sport, status)').run();
       await db.prepare('CREATE INDEX IF NOT EXISTS idx_listings_sport_status_end ON listings(sport, status, end_date)').run();
       await db.prepare('CREATE INDEX IF NOT EXISTS idx_listings_end_date ON listings(end_date)').run();
+      await db.prepare('CREATE INDEX IF NOT EXISTS idx_listings_group_end ON listings(group_code_normalized, status, end_date)').run();
     })().catch((err) => {
       initPromise = null;
       throw err;
@@ -418,10 +449,11 @@ async function ensureInitialized(db) {
   return initPromise;
 }
 
-async function computeMatches(db, { sport = null, listingId = null } = {}) {
+async function computeMatches(db, { sport = null, listingId = null, groupCode = '' } = {}) {
   const today = todayIsoUtc();
-  let sql = "SELECT * FROM listings WHERE status = 'open' AND end_date >= ?";
-  const binds = [today];
+  const groupNorm = normalizeGroupCode(groupCode);
+  let sql = "SELECT * FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = ?";
+  const binds = [today, groupNorm];
   if (sport && VALID_SPORTS.includes(sport)) {
     sql += ' AND sport = ?';
     binds.push(sport);
@@ -480,7 +512,7 @@ async function handleApi(request, env) {
       climbing: LOCATION_CATALOG.climbing.map((x) => ({ ...x })),
       ski: LOCATION_CATALOG.ski.map((x) => ({ ...x }))
     };
-    const res = await env.DB.prepare("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= ?")
+    const res = await env.DB.prepare("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = ''")
       .bind(today)
       .all();
     for (const row of res.results || []) {
@@ -503,7 +535,7 @@ async function handleApi(request, env) {
 
   if (method === 'GET' && path === '/stats') {
     const today = todayIsoUtc();
-    const res = await env.DB.prepare("SELECT sport, role, COUNT(*) AS c FROM listings WHERE status = 'open' AND end_date >= ? GROUP BY sport, role")
+    const res = await env.DB.prepare("SELECT sport, role, COUNT(*) AS c FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = '' GROUP BY sport, role")
       .bind(today)
       .all();
     const stats = {
@@ -522,34 +554,57 @@ async function handleApi(request, env) {
   if (method === 'POST' && path === '/lookup') {
     const data = await request.json().catch(() => null);
     const code = String(data?.passcode || '').trim();
-    if (!code) return jsonResponse({ error: 'Please enter your passcode.' }, 400);
+    if (!code) return jsonResponse({ error: 'Please enter a passcode or group code.' }, 400);
 
     const today = todayIsoUtc();
     const res = await env.DB.prepare('SELECT * FROM listings WHERE end_date >= ? ORDER BY created_at DESC')
       .bind(today)
       .all();
+
     const matched = [];
     for (const row of res.results || []) {
       if (await verifyPasscode(code, row.passcode_hash)) {
         const listing = formatListing(row);
-        const matches = await computeMatches(env.DB, { sport: listing.sport, listingId: listing.id });
+        const matches = await computeMatches(env.DB, {
+          sport: listing.sport,
+          listingId: listing.id,
+          groupCode: listing.group_code
+        });
         listing.match_count = matches.length;
         matched.push({ listing, matches });
       }
     }
 
-    if (!matched.length) {
-      return jsonResponse({ error: 'No entry found for that passcode.' }, 404);
+    if (matched.length) {
+      return jsonResponse({ mode: 'personal', entries: matched });
     }
-    return jsonResponse({ entries: matched });
+
+    // Otherwise check if this code matches a private group code
+    const groupNorm = normalizeGroupCode(code);
+    const groupRes = await env.DB
+      .prepare("SELECT * FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = ? ORDER BY start_date ASC, created_at DESC")
+      .bind(today, groupNorm)
+      .all();
+    const groupListings = (groupRes.results || []).map(formatListing);
+
+    if (groupListings.length) {
+      return jsonResponse({
+        mode: 'group',
+        group_code: groupListings[0].group_code || code,
+        listings: groupListings
+      });
+    }
+
+    return jsonResponse({ error: 'No entry or group found for that code.' }, 404);
   }
 
   if (method === 'GET' && path === '/listings') {
     const today = todayIsoUtc();
     const sport = url.searchParams.get('sport');
     const role = url.searchParams.get('role');
-    let sql = "SELECT * FROM listings WHERE status = 'open' AND end_date >= ?";
-    const binds = [today];
+    const groupParam = normalizeGroupCode(url.searchParams.get('group_code') || '');
+    let sql = "SELECT * FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = ?";
+    const binds = [today, groupParam];
     if (sport && VALID_SPORTS.includes(sport)) {
       sql += ' AND sport = ?';
       binds.push(sport);
@@ -576,7 +631,11 @@ async function handleApi(request, env) {
     }
 
     const listing = await insertListingRow(env.DB, payload);
-    const matches = await computeMatches(env.DB, { sport: listing.sport, listingId: listing.id });
+    const matches = await computeMatches(env.DB, {
+      sport: listing.sport,
+      listingId: listing.id,
+      groupCode: listing.group_code
+    });
     listing.match_count = matches.length;
     return jsonResponse({ listing, matches }, 201);
   }
@@ -654,7 +713,11 @@ async function handleApi(request, env) {
 
       const updatedRow = await env.DB.prepare('SELECT * FROM listings WHERE id = ?').bind(id).first();
       const updated = formatListing(updatedRow);
-      const matches = await computeMatches(env.DB, { sport: updated.sport, listingId: id });
+      const matches = await computeMatches(env.DB, {
+        sport: updated.sport,
+        listingId: id,
+        groupCode: updated.group_code
+      });
       updated.match_count = matches.length;
       return jsonResponse({ listing: updated, matches });
     }
