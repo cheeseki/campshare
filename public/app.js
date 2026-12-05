@@ -489,7 +489,7 @@
             ${l.display_name ? `<span>👤 ${escapeHtml(l.display_name)}</span>` : ''}
             <span>📅 ${fmtDateShort(l.start_date)} → ${fmtDateShort(l.end_date)} (${escapeHtml(t('nightsCount', { n: l.nights }))})</span>
             <span>${isHost ? '🛏' : '🎒'} ${escapeHtml(t(isHost ? 'spotsAvailable' : 'spotsNeeded', { n: l.spots }))}</span>
-            <span>💵 ${escapeHtml(priceLabel(l))}</span>
+            ${priceLabel(l) ? `<span>💵 ${escapeHtml(priceLabel(l))}</span>` : ''}
             <span>🚪 ${escapeHtml(roomLabel(l.room_type))}</span>
           </div>
 
@@ -594,7 +594,7 @@
 
   function priceLabel(listing) {
     if (listing.price_per_night === null || listing.price_per_night === undefined) {
-      return t('priceFlexible');
+      return '';
     }
     return listing.role === 'host'
       ? t('perNight', { p: listing.price_per_night })
@@ -714,7 +714,7 @@
               <span class="entry-fact-pill">${cfg.locEmoji} ${escapeHtml(listing.crag)}</span>
               <span class="entry-fact-pill">📅 ${fmtDateShort(listing.start_date)} → ${fmtDateShort(listing.end_date)} (${escapeHtml(t('nightsCount', { n: listing.nights }))})</span>
               <span class="entry-fact-pill">${isHost ? '🛏' : '🎒'} ${escapeHtml(t(isHost ? 'spotsAvailable' : 'spotsNeeded', { n: listing.spots }))}</span>
-              <span class="entry-fact-pill">💵 ${escapeHtml(priceLabel(listing))}</span>
+              ${priceLabel(listing) ? `<span class="entry-fact-pill">💵 ${escapeHtml(priceLabel(listing))}</span>` : ''}
               <span class="entry-fact-pill">🚪 ${escapeHtml(roomLabel(listing.room_type))}</span>
             </div>
 
@@ -803,8 +803,11 @@
     const budgetKey =
       m.budget_status === 'within' ? 'budgetWithin' :
       m.budget_status === 'close' ? 'budgetClose' :
-      m.budget_status === 'over' ? 'budgetOver' : 'budgetFlexible';
+      m.budget_status === 'over' ? 'budgetOver' : '';
     const budgetClass = m.budget_status === 'within' ? 'good' : '';
+    const budgetPill = budgetKey
+      ? `<span class="reason-pill ${budgetClass}">${escapeHtml(t(budgetKey))}</span>`
+      : '';
 
     const sharedTagsHtml = (m.shared_tags || []).map((tag) =>
       `<span class="reason-pill good">#${escapeHtml(t(`tag_${tag}`))}</span>`
@@ -836,13 +839,13 @@
           ${other.display_name ? `<span>👤 ${escapeHtml(other.display_name)}</span>` : ''}
           <span>🗓 ${fmtDateShort(other.start_date)} → ${fmtDateShort(other.end_date)}</span>
           <span>${otherIsHost ? '🛏' : '🎒'} ${escapeHtml(t(otherIsHost ? 'spotsAvailable' : 'spotsNeeded', { n: other.spots }))}</span>
-          <span>💵 ${escapeHtml(priceLabel(other))}</span>
+          ${priceLabel(other) ? `<span>💵 ${escapeHtml(priceLabel(other))}</span>` : ''}
           <span>🚪 ${escapeHtml(roomLabel(other.room_type))}</span>
         </div>
 
         <div class="reason-row">
           ${dateReason}
-          <span class="reason-pill ${budgetClass}">${escapeHtml(t(budgetKey))}</span>
+          ${budgetPill}
           ${sharedTagsHtml}
         </div>
 
