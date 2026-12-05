@@ -313,20 +313,82 @@ html, body {
   background: rgba(255, 255, 255, 0.22);
 }
 
-.browse-search {
-  width: 100%;
-  padding: 11px 13px;
-  border-radius: 12px;
-  border: 1.5px solid var(--border);
+.browse-filters-card {
   background: var(--surface);
-  font-size: 14.5px;
-  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 12px;
   margin-bottom: 12px;
+  box-shadow: var(--shadow);
+}
+
+.browse-filter-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.browse-filter-field label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
+.browse-filter-field select,
+.browse-filter-field input[type="date"] {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+  font-size: 13.5px;
+  font-family: inherit;
+  color: var(--text);
+  outline: none;
+}
+
+.browse-filter-field select:focus,
+.browse-filter-field input[type="date"]:focus {
+  border-color: var(--accent);
+  background: #fff;
+}
+
+.browse-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.browse-search {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: var(--surface-soft);
+  font-size: 14px;
+  color: var(--text);
   outline: none;
 }
 
 .browse-search:focus {
   border-color: var(--accent);
+  background: #fff;
+}
+
+.browse-clear-btn {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--accent-dark);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 9px 11px;
+  border-radius: 10px;
+  cursor: pointer;
 }
 
 .browse-list {

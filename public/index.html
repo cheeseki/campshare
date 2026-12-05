@@ -284,7 +284,22 @@
           </button>
         </div>
 
-        <input id="browseSearchInput" type="text" class="browse-search" />
+        <div class="browse-filters-card">
+          <div class="browse-filter-grid">
+            <div class="browse-filter-field">
+              <label id="browseFilterLocLabel" for="browseLocationSelect">Area / Crag</label>
+              <select id="browseLocationSelect"></select>
+            </div>
+            <div class="browse-filter-field">
+              <label for="browseDateInput" data-i18n="browseFilterDate">On Date</label>
+              <input id="browseDateInput" type="date" />
+            </div>
+          </div>
+          <div class="browse-search-row">
+            <input id="browseSearchInput" type="text" class="browse-search" />
+            <button type="button" id="browseClearFiltersBtn" class="browse-clear-btn" style="display:none;" data-i18n="browseClearFilters">Clear filters</button>
+          </div>
+        </div>
         <div id="browseListContainer" class="browse-list"></div>
       </section>
     </main>

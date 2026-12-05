@@ -44,6 +44,8 @@
     selectedLocation: null,
     dropdownHighlight: -1,
     browseRole: 'host',
+    browseLocation: '',
+    browseDate: '',
     browseSearch: '',
     browseListings: [],
     activePasscode: '',
@@ -309,6 +311,7 @@
     updatePostRoleLabels();
     renderPostPresetsAndTags();
     if (state.view === 'browse') {
+      state.browseLocation = '';
       loadBrowseListings();
     }
   }
@@ -322,6 +325,9 @@
     document.getElementById('newSeekerSub').textContent = t(`newSeekerSub_${sp}`);
     document.getElementById('browseCardSub').textContent = t(`browseCardSub_${sp}`);
     document.getElementById('browseHeaderTitle').textContent = t(`browseTitle_${sp}`);
+    document.getElementById('browseFilterLocLabel').textContent = t(
+      sp === 'ski' ? 'browseFilterLocation_ski' : 'browseFilterLocation'
+    );
     document.getElementById('browseSearchInput').setAttribute('placeholder', t(`browseSearchPh_${sp}`));
     document.getElementById('postHeaderTitle').textContent = t(`postHeaderTitle_${sp}`);
     document.getElementById('fLocationLabel').textContent = t(`fieldLocation_${sp}`);
@@ -341,9 +347,68 @@
     }
   }
 
+  function clearBrowseFilters() {
+    state.browseLocation = '';
+    state.browseDate = '';
+    state.browseSearch = '';
+    document.getElementById('browseLocationSelect').value = '';
+    document.getElementById('browseDateInput').value = '';
+    document.getElementById('browseSearchInput').value = '';
+    renderBrowseList();
+  }
+
+  function renderBrowseLocationOptions() {
+    const select = document.getElementById('browseLocationSelect');
+    const locMap = new Map();
+    state.browseListings.forEach((l) => {
+      const name = (l.crag || '').trim();
+      if (!name) return;
+      const key = name.toLowerCase();
+      if (!locMap.has(key)) locMap.set(key, name);
+    });
+    const uniqueLocs = Array.from(locMap.values()).sort((a, b) => a.localeCompare(b));
+    if (state.browseLocation && !uniqueLocs.some((x) => x.toLowerCase() === state.browseLocation.toLowerCase())) {
+      state.browseLocation = '';
+    }
+    select.innerHTML = [
+      `<option value="">${escapeHtml(t('browseFilterAllLocations'))}</option>`,
+      ...uniqueLocs.map((loc) =>
+        `<option value="${escapeHtml(loc)}" ${loc.toLowerCase() === state.browseLocation.toLowerCase() ? 'selected' : ''}>${escapeHtml(loc)}</option>`
+      )
+    ].join('');
+  }
+
+  function matchesBrowseFilters(l) {
+    if (state.browseLocation) {
+      const target = state.browseLocation.toLowerCase();
+      const val = (l.crag || '').toLowerCase();
+      if (val !== target && !val.includes(target) && !target.includes(val)) {
+        return false;
+      }
+    }
+    if (state.browseDate) {
+      if (l.start_date > state.browseDate || l.end_date < state.browseDate) {
+        return false;
+      }
+    }
+    const q = state.browseSearch.trim().toLowerCase();
+    if (q) {
+      if (!`${l.title} ${l.crag} ${l.notes || ''} ${l.display_name || ''}`.toLowerCase().includes(q)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
   function renderBrowseList() {
-    const hosts = state.browseListings.filter((l) => l.role === 'host');
-    const seekers = state.browseListings.filter((l) => l.role === 'seeker');
+    renderBrowseLocationOptions();
+
+    const hasFilters = Boolean(state.browseLocation || state.browseDate || state.browseSearch.trim());
+    document.getElementById('browseClearFiltersBtn').style.display = hasFilters ? 'inline-block' : 'none';
+
+    const filteredAll = state.browseListings.filter(matchesBrowseFilters);
+    const hosts = filteredAll.filter((l) => l.role === 'host');
+    const seekers = filteredAll.filter((l) => l.role === 'seeker');
 
     document.getElementById('browseHostCount').textContent = hosts.length;
     document.getElementById('browseSeekerCount').textContent = seekers.length;
@@ -353,19 +418,26 @@
     tabHost.className = `browse-tab ${state.browseRole === 'host' ? 'active-host' : ''}`;
     tabSeeker.className = `browse-tab ${state.browseRole === 'seeker' ? 'active-seeker' : ''}`;
 
-    const q = state.browseSearch.trim().toLowerCase();
-    let list = state.browseRole === 'host' ? hosts : seekers;
-    if (q) {
-      list = list.filter((l) =>
-        `${l.title} ${l.crag} ${l.notes || ''} ${l.display_name || ''}`.toLowerCase().includes(q)
-      );
-    }
-
+    const list = state.browseRole === 'host' ? hosts : seekers;
     const container = document.getElementById('browseListContainer');
     const cfg = SPORT_CONFIG[state.sport];
 
     if (!list.length) {
       const isHost = state.browseRole === 'host';
+      if (hasFilters) {
+        container.innerHTML = `
+          <div class="empty-state">
+            <div class="empty-emoji">🔍</div>
+            <h3>${escapeHtml(t('browseNoFilterMatch'))}</h3>
+            <p style="margin-bottom:14px;">${escapeHtml(t('browseNoFilterMatchSub'))}</p>
+            <button type="button" class="btn btn-secondary" style="width:auto;" id="browseEmptyClearBtn">
+              ${escapeHtml(t('browseClearFilters'))}
+            </button>
+          </div>
+        `;
+        document.getElementById('browseEmptyClearBtn').addEventListener('click', clearBrowseFilters);
+        return;
+      }
       container.innerHTML = `
         <div class="empty-state">
           <div class="empty-emoji">${isHost ? '🏠' : '🎒'}</div>
@@ -948,7 +1020,11 @@
 
     // Landing Choice 3 & Hero Stats Pill: Browse All Posts
     const openBrowse = () => {
+      state.browseLocation = '';
+      state.browseDate = '';
       state.browseSearch = '';
+      document.getElementById('browseLocationSelect').value = '';
+      document.getElementById('browseDateInput').value = '';
       document.getElementById('browseSearchInput').value = '';
       switchView('browse');
     };
@@ -963,10 +1039,19 @@
         renderBrowseList();
       });
     });
+    document.getElementById('browseLocationSelect').addEventListener('change', (e) => {
+      state.browseLocation = e.target.value;
+      renderBrowseList();
+    });
+    document.getElementById('browseDateInput').addEventListener('change', (e) => {
+      state.browseDate = e.target.value;
+      renderBrowseList();
+    });
     document.getElementById('browseSearchInput').addEventListener('input', (e) => {
       state.browseSearch = e.target.value;
       renderBrowseList();
     });
+    document.getElementById('browseClearFiltersBtn').addEventListener('click', clearBrowseFilters);
 
     // Results actions
     document.getElementById('refreshResultsBtn').addEventListener('click', () => {
