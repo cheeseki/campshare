@@ -21,4 +21,4 @@ Open `http://localhost:3000` on your Mac (or `http://<your-mac-ip>:3000` on your
 1. Push this repo to GitHub.
 2. In Cloudflare Dashboard -> **Workers & Pages** -> **Create** -> **Import a repository**, select this GitHub repo and deploy (every future `git push` auto-deploys!).
 3. In the Worker's **Settings -> Bindings -> Add**, create/attach a **D1 Database** with variable name **`DB`**.
-4. Visit your live `https://<worker-name>.<subdomain>.workers.dev` URL — the database table and demo listings initialize automatically on the first visit!
+4. Visit your live `https://<worker-name>.<subdomain>.workers.dev` URL — the database table initializes automatically on the first visit!

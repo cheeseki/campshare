@@ -6,8 +6,7 @@
       themeColor: '#D95D39',
       presets: ['Bishop', 'Red Rock', 'Joshua Tree', 'Hueco Tanks', 'Yosemite', 'Yangshuo / 阳朔'],
       tags: ['crashpads_ok', 'carpool', 'pet_friendly', 'quiet', 'kitchen', 'wifi'],
-      defaultTags: ['crashpads_ok', 'kitchen'],
-      demoCodes: ['bishop-host', 'bishop-seeker', 'redrock-seeker']
+      defaultTags: ['crashpads_ok', 'kitchen']
     },
     ski: {
       emoji: '⛷️',
@@ -15,8 +14,7 @@
       themeColor: '#1D6FA5',
       presets: ['Tahoe / 太浩湖', 'Mammoth', 'Park City / SLC', 'Vail / Summit CO', 'Whistler', 'Niseko / 二世古'],
       tags: ['awd_chains', 'ski_storage', 'hot_tub', 'ikon_epic', 'carpool', 'kitchen', 'wifi', 'pet_friendly', 'quiet'],
-      defaultTags: ['ski_storage', 'carpool'],
-      demoCodes: ['tahoe-host', 'tahoe-seeker', 'mammoth-seeker']
+      defaultTags: ['ski_storage', 'carpool']
     }
   };
 
@@ -305,7 +303,6 @@
 
     applySportTexts();
     renderStats();
-    renderDemoPills();
     updatePostRoleLabels();
     renderPostPresetsAndTags();
   }
@@ -322,22 +319,6 @@
     document.getElementById('fCrag').setAttribute('placeholder', t(`fieldLocationPh_${sp}`));
     document.getElementById('fTagsLabel').textContent = t(`fieldTags_${sp}`);
     document.getElementById('fNotes').setAttribute('placeholder', t(`fieldNotesPh_${sp}`));
-  }
-
-  function renderDemoPills() {
-    const container = document.getElementById('demoPillsContainer');
-    const codes = SPORT_CONFIG[state.sport].demoCodes;
-    container.innerHTML = codes.map((c) =>
-      `<button type="button" class="demo-pill" data-demo-code="${escapeHtml(c)}">${escapeHtml(c)}</button>`
-    ).join('');
-
-    container.querySelectorAll('[data-demo-code]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const code = btn.getAttribute('data-demo-code');
-        document.getElementById('lookupPasscodeInput').value = code;
-        lookupByPasscode(code);
-      });
-    });
   }
 
   function switchView(viewName) {
@@ -369,7 +350,6 @@
 
     applySportTexts();
     renderStats();
-    renderDemoPills();
     updatePostRoleLabels();
     renderPostPresetsAndTags();
     if (state.view === 'results') {
