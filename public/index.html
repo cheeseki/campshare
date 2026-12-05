@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en" data-sport="climbing">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#D95D39" id="themeColorMeta" />
+  <title>CampShare · 户外拼房</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Sticky Header + Climbing / Ski Tabs -->
+    <div class="top-chrome">
+      <header class="top-header">
+        <button type="button" class="brand" id="brandHomeBtn">
+          <div class="brand-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 20L10 6l4 7 3-4 4 11H3z"/>
+            </svg>
+          </div>
+          <div>
+            <div class="brand-title" data-i18n="brandName">CampShare</div>
+            <div class="brand-sub" data-i18n="brandSub">Climbing &amp; Ski Airbnb Sharing</div>
+          </div>
+        </button>
+
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" id="langEnBtn" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" id="langZhBtn" data-lang="zh">中文</button>
+        </div>
+      </header>
+
+      <div class="sport-tabs-wrap">
+        <div class="sport-tabs" role="tablist" aria-label="Activity">
+          <button type="button" class="sport-tab active-climbing" id="tabClimbingBtn" data-sport-tab="climbing" role="tab">
+            <span>🧗</span>
+            <span data-i18n="tabClimbing">Climbing</span>
+          </button>
+          <button type="button" class="sport-tab" id="tabSkiBtn" data-sport-tab="ski" role="tab">
+            <span>⛷️</span>
+            <span data-i18n="tabSki">Ski &amp; Board</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <main class="main-content">
+      <!-- VIEW 1: LANDING PAGE -->
+      <section id="view-home" class="view active">
+        <div class="hero-card">
+          <h1 id="homeHeroTitle"></h1>
+          <p id="homeHeroSub"></p>
+          <div id="homeStatsPill" class="stats-pill" style="display:none;"></div>
+        </div>
+
+        <!-- Choice 1: Lookup existing entry by passcode -->
+        <div class="choice-card">
+          <div class="choice-card-header">
+            <div class="choice-icon lookup">🔑</div>
+            <div>
+              <h2 data-i18n="lookupCardTitle">Check My Entry &amp; Matches</h2>
+              <p data-i18n="lookupCardSub"></p>
+            </div>
+          </div>
+
+          <form id="lookupForm" novalidate>
+            <div class="lookup-row">
+              <input
+                id="lookupPasscodeInput"
+                type="text"
+                autocomplete="off"
+                data-i18n-placeholder="lookupPlaceholder"
+                placeholder="Enter your passcode..."
+              />
+              <button type="submit" id="lookupSubmitBtn" class="btn btn-primary" data-i18n="lookupBtn">
+                Check Matches
+              </button>
+            </div>
+            <div id="lookupError" class="form-error"></div>
+          </form>
+
+          <div class="demo-hint">
+            <span data-i18n="lookupDemoHint">Want to try with sample data? Tap a demo passcode:</span>
+            <div id="demoPillsContainer" class="demo-pills"></div>
+          </div>
+        </div>
+
+        <!-- Choice 2: Create a new entry (Host or Seeker) -->
+        <div class="choice-card">
+          <div class="choice-card-header">
+            <div class="choice-icon create">✨</div>
+            <div>
+              <h2 id="newEntryCardTitle"></h2>
+              <p data-i18n="newEntryCardSub"></p>
+            </div>
+          </div>
+
+          <div class="create-options">
+            <button type="button" class="create-action host-action" id="startHostBtn">
+              <span class="create-action-emoji">🏠</span>
+              <div class="create-action-body">
+                <strong data-i18n="newHostTitle">I Have Extra Room(s)</strong>
+                <span id="newHostSub"></span>
+              </div>
+              <span class="create-action-arrow">→</span>
+            </button>
+
+            <button type="button" class="create-action seeker-action" id="startSeekerBtn">
+              <span class="create-action-emoji">🎒</span>
+              <div class="create-action-body">
+                <strong data-i18n="newSeekerTitle">I Need a Room / Spot</strong>
+                <span id="newSeekerSub"></span>
+              </div>
+              <span class="create-action-arrow">→</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 2: CREATE NEW ENTRY -->
+      <section id="view-post" class="view">
+        <div class="subbar">
+          <button type="button" class="back-btn" data-go-home>← <span data-i18n="backHome">Home</span></button>
+        </div>
+
+        <div class="hero-card">
+          <h2 id="postHeaderTitle"></h2>
+          <p data-i18n="postHeaderSub"></p>
+        </div>
+
+        <form id="postForm" class="form-card" novalidate>
+          <div class="role-selector">
+            <button type="button" class="role-option selected-host" id="roleHostBtn" data-role="host">
+              <span class="role-emoji">🏠</span>
+              <strong data-i18n="pickRoleHostTitle">I have extra room(s)</strong>
+              <span data-i18n="pickRoleHostSub">Share open bed(s) in your Airbnb</span>
+            </button>
+            <button type="button" class="role-option" id="roleSeekerBtn" data-role="seeker">
+              <span class="role-emoji">🎒</span>
+              <strong data-i18n="pickRoleSeekerTitle">I need a room / spot</strong>
+              <span data-i18n="pickRoleSeekerSub">Join an existing group stay</span>
+            </button>
+          </div>
+
+          <div id="postFormError" class="form-error"></div>
+
+          <div class="field">
+            <label for="fTitle" data-i18n="fieldTitle">Short Title</label>
+            <input id="fTitle" type="text" maxlength="100" required />
+          </div>
+
+          <div class="field">
+            <label id="fLocationLabel" for="fCrag"></label>
+            <div id="selectedLocationTag" class="selected-location-tag" style="display:none;">
+              <div class="selected-location-main">
+                <span id="selectedLocationName" class="selected-location-name"></span>
+                <span id="selectedLocationSub" class="selected-location-sub"></span>
+              </div>
+              <button type="button" id="clearLocationBtn" class="selected-location-clear" data-i18n="changeLocationBtn">Change</button>
+            </div>
+            <div id="locationSearchWrap" class="location-picker">
+              <input id="fCrag" type="text" maxlength="80" autocomplete="off" />
+              <div id="locationDropdown" class="location-dropdown" role="listbox"></div>
+            </div>
+            <div id="cragPresets" class="preset-chips" style="margin-top:8px;margin-bottom:0;"></div>
+          </div>
+
+          <div class="two-col">
+            <div class="field">
+              <label for="fStartDate" data-i18n="fieldStartDate">Check-in Date</label>
+              <input id="fStartDate" type="date" required />
+            </div>
+            <div class="field">
+              <label for="fEndDate" data-i18n="fieldEndDate">Check-out Date</label>
+              <input id="fEndDate" type="date" required />
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="field">
+              <label id="fSpotsLabel" data-i18n="fieldSpotsHost">Available Spots / Beds</label>
+              <div class="stepper">
+                <button type="button" id="spotsMinus">−</button>
+                <span id="spotsValue">1</span>
+                <button type="button" id="spotsPlus">+</button>
+              </div>
+            </div>
+            <div class="field">
+              <label id="fPriceLabel" for="fPrice" data-i18n="fieldPriceHost">Est. Price / Night</label>
+              <input id="fPrice" type="number" min="0" max="5000" inputmode="numeric" data-i18n-placeholder="fieldPricePh" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label data-i18n="fieldRoomType">Room Setup</label>
+            <div class="preset-chips" id="roomTypeSelector">
+              <button type="button" class="preset-chip" data-room="private_room" data-i18n="roomPrivate">Private Room</button>
+              <button type="button" class="preset-chip" data-room="shared_room" data-i18n="roomShared">Shared Room</button>
+              <button type="button" class="preset-chip active" data-room="flexible" data-i18n="roomFlexible">Flexible</button>
+            </div>
+          </div>
+
+          <div class="field">
+            <label id="fTagsLabel"></label>
+            <div id="postTagsGrid" class="tag-grid"></div>
+          </div>
+
+          <div class="field">
+            <label for="fNotes" data-i18n="fieldNotes">Details &amp; Notes</label>
+            <textarea id="fNotes" maxlength="1000"></textarea>
+          </div>
+
+          <div class="field">
+            <label for="fDisplayName" data-i18n="fieldDisplayName">Your Name / Nickname</label>
+            <input id="fDisplayName" type="text" maxlength="50" required data-i18n-placeholder="fieldDisplayNamePh" />
+          </div>
+
+          <div class="field">
+            <label for="fContact" data-i18n="fieldContact">Your Contact Info (Free Text)</label>
+            <input id="fContact" type="text" maxlength="200" required data-i18n-placeholder="fieldContactPh" />
+            <div class="field-help" data-i18n="fieldContactHelp"></div>
+          </div>
+
+          <div class="field">
+            <label for="fPasscode" data-i18n="fieldPasscode">Your Passcode</label>
+            <input id="fPasscode" type="text" minlength="3" maxlength="40" autocomplete="off" required data-i18n-placeholder="fieldPasscodePh" />
+            <div class="field-help" data-i18n="fieldPasscodeHelp"></div>
+          </div>
+
+          <button type="submit" id="postSubmitBtn" class="btn btn-primary" data-i18n="submitPostBtn">
+            Post &amp; Check Matches
+          </button>
+        </form>
+      </section>
+
+      <!-- VIEW 3: MY ENTRY & PERSONAL MATCHES -->
+      <section id="view-results" class="view">
+        <div class="subbar">
+          <button type="button" class="back-btn" data-go-home>← <span data-i18n="backHome">Home</span></button>
+          <button type="button" class="back-btn" id="refreshResultsBtn">↻ <span data-i18n="refreshBtn">Refresh</span></button>
+        </div>
+
+        <div class="passcode-banner">
+          <div>
+            <span data-i18n="passcodeBannerLabel">Unlocked with passcode:</span>
+            <span id="activePasscodeText" class="passcode-value"></span>
+          </div>
+          <button type="button" id="copyPasscodeBtn" class="btn-copy" data-i18n="copyPasscodeBtn">Copy</button>
+        </div>
+
+        <div id="resultsContainer"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Edit Listing Modal -->
+  <div id="editModal" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h3 data-i18n="modalEditTitle">Edit Your Entry</h3>
+        <button type="button" class="modal-close" data-close-modal="editModal">✕</button>
+      </div>
+      <div id="editModalBody"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="/i18n.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

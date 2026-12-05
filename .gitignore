@@ -1,0 +1,6 @@
+# Local SQLite database & OS files
+data/
+.DS_Store
+.wrangler/
+node_modules/
+*.log
