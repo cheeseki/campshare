@@ -139,6 +139,10 @@ function locationsMatch(locA, locB, sport) {
   return partsA.some((pa) => partsB.some((pb) => pa === pb || pa.includes(pb) || pb.includes(pa)));
 }
 
+function todayIsoUtc() {
+  return new Date().toISOString().slice(0, 10);
+}
+
 function parseIsoDay(str) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(str || ''))) return null;
   const ms = Date.parse(`${str}T00:00:00Z`);
@@ -206,10 +210,13 @@ function validatePayload(data, partial = false) {
   if (!partial || data.start_date !== undefined || data.end_date !== undefined) {
     const sd = parseIsoDay(data.start_date);
     const ed = parseIsoDay(data.end_date);
+    const todayDay = parseIsoDay(todayIsoUtc());
     if (sd === null || ed === null) {
       errors.push('Valid start_date and end_date (YYYY-MM-DD) are required.');
     } else if (ed <= sd) {
       errors.push('End date must be after start date.');
+    } else if (ed < todayDay) {
+      errors.push('Check-out date cannot be in the past.');
     }
   }
   if (!partial || data.spots !== undefined) {
@@ -249,8 +256,10 @@ function validatePayload(data, partial = false) {
 }
 
 function evaluateMatch(host, seeker) {
+  const today = todayIsoUtc();
   if (host.sport !== seeker.sport) return null;
   if (host.status !== 'open' || seeker.status !== 'open') return null;
+  if (host.end_date < today || seeker.end_date < today) return null;
   if (!locationsMatch(host.crag, seeker.crag, host.sport)) return null;
   if (host.spots < seeker.spots) return null;
 
@@ -398,6 +407,8 @@ async function ensureInitialized(db) {
         .run();
 
       await db.prepare('CREATE INDEX IF NOT EXISTS idx_listings_sport_status ON listings(sport, status)').run();
+      await db.prepare('CREATE INDEX IF NOT EXISTS idx_listings_sport_status_end ON listings(sport, status, end_date)').run();
+      await db.prepare('CREATE INDEX IF NOT EXISTS idx_listings_end_date ON listings(end_date)').run();
     })().catch((err) => {
       initPromise = null;
       throw err;
@@ -407,15 +418,16 @@ async function ensureInitialized(db) {
 }
 
 async function computeMatches(db, { sport = null, listingId = null } = {}) {
-  let sql = "SELECT * FROM listings WHERE status = 'open'";
-  const binds = [];
+  const today = todayIsoUtc();
+  let sql = "SELECT * FROM listings WHERE status = 'open' AND end_date >= ?";
+  const binds = [today];
   if (sport && VALID_SPORTS.includes(sport)) {
     sql += ' AND sport = ?';
     binds.push(sport);
   }
   sql += ' ORDER BY start_date ASC, created_at DESC';
 
-  const res = binds.length ? await db.prepare(sql).bind(...binds).all() : await db.prepare(sql).all();
+  const res = await db.prepare(sql).bind(...binds).all();
   const open = (res.results || []).map(formatListing);
 
   let hosts = open.filter((l) => l.role === 'host');
@@ -462,11 +474,14 @@ async function handleApi(request, env) {
   await ensureInitialized(env.DB);
 
   if (method === 'GET' && path === '/locations') {
+    const today = todayIsoUtc();
     const catalog = {
       climbing: LOCATION_CATALOG.climbing.map((x) => ({ ...x })),
       ski: LOCATION_CATALOG.ski.map((x) => ({ ...x }))
     };
-    const res = await env.DB.prepare("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open'").all();
+    const res = await env.DB.prepare("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= ?")
+      .bind(today)
+      .all();
     for (const row of res.results || []) {
       const sp = row.sport || 'climbing';
       if (!catalog[sp]) continue;
@@ -486,7 +501,10 @@ async function handleApi(request, env) {
   }
 
   if (method === 'GET' && path === '/stats') {
-    const res = await env.DB.prepare("SELECT sport, role, COUNT(*) AS c FROM listings WHERE status = 'open' GROUP BY sport, role").all();
+    const today = todayIsoUtc();
+    const res = await env.DB.prepare("SELECT sport, role, COUNT(*) AS c FROM listings WHERE status = 'open' AND end_date >= ? GROUP BY sport, role")
+      .bind(today)
+      .all();
     const stats = {
       climbing: { open_hosts: 0, open_seekers: 0 },
       ski: { open_hosts: 0, open_seekers: 0 }
@@ -505,7 +523,10 @@ async function handleApi(request, env) {
     const code = String(data?.passcode || '').trim();
     if (!code) return jsonResponse({ error: 'Please enter your passcode.' }, 400);
 
-    const res = await env.DB.prepare('SELECT * FROM listings ORDER BY created_at DESC').all();
+    const today = todayIsoUtc();
+    const res = await env.DB.prepare('SELECT * FROM listings WHERE end_date >= ? ORDER BY created_at DESC')
+      .bind(today)
+      .all();
     const matched = [];
     for (const row of res.results || []) {
       if (await verifyPasscode(code, row.passcode_hash)) {

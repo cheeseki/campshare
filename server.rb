@@ -151,6 +151,12 @@ class Database
       exec_sql("ALTER TABLE listings ADD COLUMN sport TEXT NOT NULL DEFAULT 'climbing';")
     end
     exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_sport_status ON listings(sport, status);')
+    exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_sport_status_end ON listings(sport, status, end_date);')
+    exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_end_date ON listings(end_date);')
+  end
+
+  def today_iso
+    Time.now.utc.strftime('%Y-%m-%d')
   end
 
   def hash_passcode(passcode)
@@ -177,7 +183,7 @@ class Database
       'ski' => LOCATION_CATALOG['ski'].map(&:dup)
     }
 
-    rows = exec_sql("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open';", json_output: true)
+    rows = exec_sql("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= #{sql_str(today_iso)};", json_output: true)
     rows.each do |r|
       sp = r['sport'] || 'climbing'
       next unless catalog.key?(sp)
@@ -233,8 +239,9 @@ class Database
     0
   end
 
-  def list_all(sport: nil, role: nil, crag: nil, status: nil, q: nil)
+  def list_all(sport: nil, role: nil, crag: nil, status: nil, q: nil, include_expired: false)
     clauses = []
+    clauses << "end_date >= #{sql_str(today_iso)}" unless include_expired
     clauses << "sport = #{sql_str(sport)}" if sport && VALID_SPORTS.include?(sport)
     clauses << "role = #{sql_str(role)}" if role && VALID_ROLES.include?(role)
     clauses << "status = #{sql_str(status)}" if status && VALID_STATUSES.include?(status)
@@ -298,7 +305,9 @@ class Database
       begin
         sd = Date.iso8601(data['start_date'].to_s)
         ed = Date.iso8601(data['end_date'].to_s)
+        today_d = Date.iso8601(today_iso)
         errors << 'End date must be after start date.' unless ed > sd
+        errors << 'Check-out date cannot be in the past.' if ed < today_d
       rescue StandardError
         errors << 'Valid start_date and end_date (YYYY-MM-DD) are required.'
       end
@@ -491,8 +500,10 @@ class Database
   end
 
   def evaluate_match(host, seeker)
+    today = today_iso
     return nil unless host['sport'] == seeker['sport']
     return nil unless host['status'] == 'open' && seeker['status'] == 'open'
+    return nil if host['end_date'].to_s < today || seeker['end_date'].to_s < today
     return nil unless locations_match?(host['crag'], seeker['crag'], sport: host['sport'])
     return nil unless host['spots'].to_i >= seeker['spots'].to_i
 
@@ -597,6 +608,7 @@ class Database
       SELECT id, sport, role, title, crag, start_date, end_date, spots, price_per_night,
              room_type, tags, notes, contact, display_name, passcode_hash, status, created_at, updated_at
       FROM listings
+      WHERE end_date >= #{sql_str(today_iso)}
       ORDER BY created_at DESC;
     SQL
 
