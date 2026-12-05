@@ -364,16 +364,26 @@
       const name = (l.crag || '').trim();
       if (!name) return;
       const key = name.toLowerCase();
-      if (!locMap.has(key)) locMap.set(key, name);
+      if (!locMap.has(key)) {
+        locMap.set(key, { name, count: 1 });
+      } else {
+        locMap.get(key).count += 1;
+      }
     });
-    const uniqueLocs = Array.from(locMap.values()).sort((a, b) => a.localeCompare(b));
-    if (state.browseLocation && !uniqueLocs.some((x) => x.toLowerCase() === state.browseLocation.toLowerCase())) {
+    const uniqueLocs = Array.from(locMap.values()).sort(
+      (a, b) => b.count - a.count || a.name.localeCompare(b.name)
+    );
+    if (state.browseLocation && !uniqueLocs.some((x) => x.name.toLowerCase() === state.browseLocation.toLowerCase())) {
       state.browseLocation = '';
     }
+    const totalCount = state.browseListings.length;
+    const allLabel = totalCount > 0
+      ? `${t('browseFilterAllLocations')} (${totalCount})`
+      : t('browseFilterAllLocations');
     select.innerHTML = [
-      `<option value="">${escapeHtml(t('browseFilterAllLocations'))}</option>`,
+      `<option value="">${escapeHtml(allLabel)}</option>`,
       ...uniqueLocs.map((loc) =>
-        `<option value="${escapeHtml(loc)}" ${loc.toLowerCase() === state.browseLocation.toLowerCase() ? 'selected' : ''}>${escapeHtml(loc)}</option>`
+        `<option value="${escapeHtml(loc.name)}" ${loc.name.toLowerCase() === state.browseLocation.toLowerCase() ? 'selected' : ''}>${escapeHtml(loc.name)} (${loc.count})</option>`
       )
     ].join('');
   }
