@@ -43,6 +43,9 @@
     },
     selectedLocation: null,
     dropdownHighlight: -1,
+    browseRole: 'host',
+    browseSearch: '',
+    browseListings: [],
     activePasscode: '',
     entries: [],
     formRole: 'host',
@@ -305,6 +308,9 @@
     renderStats();
     updatePostRoleLabels();
     renderPostPresetsAndTags();
+    if (state.view === 'browse') {
+      loadBrowseListings();
+    }
   }
 
   function applySportTexts() {
@@ -314,11 +320,115 @@
     document.getElementById('newEntryCardTitle').textContent = t(`newEntryCardTitle_${sp}`);
     document.getElementById('newHostSub').textContent = t(`newHostSub_${sp}`);
     document.getElementById('newSeekerSub').textContent = t(`newSeekerSub_${sp}`);
+    document.getElementById('browseCardSub').textContent = t(`browseCardSub_${sp}`);
+    document.getElementById('browseHeaderTitle').textContent = t(`browseTitle_${sp}`);
+    document.getElementById('browseSearchInput').setAttribute('placeholder', t(`browseSearchPh_${sp}`));
     document.getElementById('postHeaderTitle').textContent = t(`postHeaderTitle_${sp}`);
     document.getElementById('fLocationLabel').textContent = t(`fieldLocation_${sp}`);
     document.getElementById('fCrag').setAttribute('placeholder', t(`fieldLocationPh_${sp}`));
     document.getElementById('fTagsLabel').textContent = t(`fieldTags_${sp}`);
     document.getElementById('fNotes').setAttribute('placeholder', t(`fieldNotesPh_${sp}`));
+  }
+
+  async function loadBrowseListings(showToastMsg = false) {
+    try {
+      const res = await api(`/api/listings?sport=${encodeURIComponent(state.sport)}&status=open`);
+      state.browseListings = res.listings || [];
+      renderBrowseList();
+      if (showToastMsg) showToast(t('toastRefreshed'));
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  function renderBrowseList() {
+    const hosts = state.browseListings.filter((l) => l.role === 'host');
+    const seekers = state.browseListings.filter((l) => l.role === 'seeker');
+
+    document.getElementById('browseHostCount').textContent = hosts.length;
+    document.getElementById('browseSeekerCount').textContent = seekers.length;
+
+    const tabHost = document.getElementById('browseTabHost');
+    const tabSeeker = document.getElementById('browseTabSeeker');
+    tabHost.className = `browse-tab ${state.browseRole === 'host' ? 'active-host' : ''}`;
+    tabSeeker.className = `browse-tab ${state.browseRole === 'seeker' ? 'active-seeker' : ''}`;
+
+    const q = state.browseSearch.trim().toLowerCase();
+    let list = state.browseRole === 'host' ? hosts : seekers;
+    if (q) {
+      list = list.filter((l) =>
+        `${l.title} ${l.crag} ${l.notes || ''} ${l.display_name || ''}`.toLowerCase().includes(q)
+      );
+    }
+
+    const container = document.getElementById('browseListContainer');
+    const cfg = SPORT_CONFIG[state.sport];
+
+    if (!list.length) {
+      const isHost = state.browseRole === 'host';
+      container.innerHTML = `
+        <div class="empty-state">
+          <div class="empty-emoji">${isHost ? '🏠' : '🎒'}</div>
+          <h3>${escapeHtml(t(isHost ? 'browseEmptyHostTitle' : 'browseEmptySeekerTitle'))}</h3>
+          <p style="margin-bottom:14px;">${escapeHtml(t(isHost ? 'browseEmptyHostSub' : 'browseEmptySeekerSub'))}</p>
+          <button type="button" class="btn btn-primary" style="width:auto;" id="browseEmptyPostBtn">
+            ${escapeHtml(t(isHost ? 'browseQuickPostHost' : 'browseQuickPostSeeker'))}
+          </button>
+        </div>
+      `;
+      document.getElementById('browseEmptyPostBtn').addEventListener('click', () => {
+        openCreateForm(state.browseRole);
+      });
+      return;
+    }
+
+    container.innerHTML = list.map((l) => {
+      const isHost = l.role === 'host';
+      const tagsHtml = (l.tags || []).map((tag) =>
+        `<span class="reason-pill">#${escapeHtml(t(`tag_${tag}`))}</span>`
+      ).join('');
+
+      return `
+        <article class="browse-card ${isHost ? '' : 'role-is-seeker'}">
+          <div class="card-top">
+            <div class="badge-group">
+              <span class="role-badge ${isHost ? 'role-host' : 'role-seeker'}">
+                ${escapeHtml(t(isHost ? 'roleHostBadge' : 'roleSeekerBadge'))}
+              </span>
+              <span class="crag-pill">${cfg.locEmoji} ${escapeHtml(l.crag)}</span>
+            </div>
+            <span class="status-badge status-open">${escapeHtml(t('statusOpen'))}</span>
+          </div>
+
+          <h3 class="card-title">${escapeHtml(l.title)}</h3>
+
+          <div class="meta-row">
+            ${l.display_name ? `<span>👤 ${escapeHtml(l.display_name)}</span>` : ''}
+            <span>📅 ${fmtDateShort(l.start_date)} → ${fmtDateShort(l.end_date)} (${escapeHtml(t('nightsCount', { n: l.nights }))})</span>
+            <span>${isHost ? '🛏' : '🎒'} ${escapeHtml(t(isHost ? 'spotsAvailable' : 'spotsNeeded', { n: l.spots }))}</span>
+            <span>💵 ${escapeHtml(priceLabel(l))}</span>
+            <span>🚪 ${escapeHtml(roomLabel(l.room_type))}</span>
+          </div>
+
+          ${l.notes ? `<p class="notes-text">${escapeHtml(l.notes)}</p>` : ''}
+          ${tagsHtml ? `<div class="reason-row">${tagsHtml}</div>` : ''}
+
+          <div class="contact-box">
+            <div class="contact-box-label">${escapeHtml(t('contactLabel'))}</div>
+            <div class="contact-box-row">
+              <span class="contact-text">${escapeHtml(l.contact)}</span>
+              <button type="button" class="btn-copy" data-copy-browse="${escapeHtml(l.contact)}">
+                ${escapeHtml(t('copyContact'))}
+              </button>
+            </div>
+          </div>
+        </article>
+      `;
+    }).join('');
+
+    container.querySelectorAll('[data-copy-browse]').forEach((btn) => {
+      btn.addEventListener('click', () => copyText(btn.getAttribute('data-copy-browse')));
+    });
   }
 
   function switchView(viewName) {
@@ -330,6 +440,8 @@
       loadStats();
     } else if (viewName === 'results') {
       renderResults();
+    } else if (viewName === 'browse') {
+      loadBrowseListings();
     }
   }
 
@@ -354,6 +466,8 @@
     renderPostPresetsAndTags();
     if (state.view === 'results') {
       renderResults();
+    } else if (state.view === 'browse') {
+      renderBrowseList();
     }
   }
 
@@ -831,6 +945,28 @@
     // Landing Choice 2: Create Host or Seeker entry
     document.getElementById('startHostBtn').addEventListener('click', () => openCreateForm('host'));
     document.getElementById('startSeekerBtn').addEventListener('click', () => openCreateForm('seeker'));
+
+    // Landing Choice 3 & Hero Stats Pill: Browse All Posts
+    const openBrowse = () => {
+      state.browseSearch = '';
+      document.getElementById('browseSearchInput').value = '';
+      switchView('browse');
+    };
+    document.getElementById('openBrowseBtn').addEventListener('click', openBrowse);
+    document.getElementById('homeStatsPill').addEventListener('click', openBrowse);
+
+    // Browse view controls
+    document.getElementById('refreshBrowseBtn').addEventListener('click', () => loadBrowseListings(true));
+    document.querySelectorAll('[data-browse-role]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.browseRole = btn.getAttribute('data-browse-role');
+        renderBrowseList();
+      });
+    });
+    document.getElementById('browseSearchInput').addEventListener('input', (e) => {
+      state.browseSearch = e.target.value;
+      renderBrowseList();
+    });
 
     // Results actions
     document.getElementById('refreshResultsBtn').addEventListener('click', () => {

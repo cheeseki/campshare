@@ -110,6 +110,20 @@
             </button>
           </div>
         </div>
+
+        <!-- Choice 3: Browse all active posts -->
+        <div class="choice-card">
+          <div class="choice-card-header">
+            <div class="choice-icon browse">📋</div>
+            <div>
+              <h2 data-i18n="browseCardTitle">Browse All Active Posts</h2>
+              <p id="browseCardSub"></p>
+            </div>
+          </div>
+          <button type="button" id="openBrowseBtn" class="btn btn-secondary" style="width:100%;" data-i18n="browseOpenBtn">
+            Browse All Posts
+          </button>
+        </div>
       </section>
 
       <!-- VIEW 2: CREATE NEW ENTRY -->
@@ -244,6 +258,34 @@
         </div>
 
         <div id="resultsContainer"></div>
+      </section>
+
+      <!-- VIEW 4: BROWSE ALL POSTS (SPLIT HOST / SEEKER LISTS) -->
+      <section id="view-browse" class="view">
+        <div class="subbar">
+          <button type="button" class="back-btn" data-go-home>← <span data-i18n="backHome">Home</span></button>
+          <button type="button" class="back-btn" id="refreshBrowseBtn">↻ <span data-i18n="refreshBtn">Refresh</span></button>
+        </div>
+
+        <div class="hero-card" style="padding:15px 16px;">
+          <h2 id="browseHeaderTitle" style="margin:0;"></h2>
+        </div>
+
+        <div class="browse-tabs" role="tablist">
+          <button type="button" class="browse-tab active-host" id="browseTabHost" data-browse-role="host" role="tab">
+            <span>🏠</span>
+            <span data-i18n="browseTabHost">Rooms Open</span>
+            <span id="browseHostCount" class="browse-count">0</span>
+          </button>
+          <button type="button" class="browse-tab" id="browseTabSeeker" data-browse-role="seeker" role="tab">
+            <span>🎒</span>
+            <span data-i18n="browseTabSeeker">Looking for Room</span>
+            <span id="browseSeekerCount" class="browse-count">0</span>
+          </button>
+        </div>
+
+        <input id="browseSearchInput" type="text" class="browse-search" />
+        <div id="browseListContainer" class="browse-list"></div>
       </section>
     </main>
   </div>

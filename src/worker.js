@@ -544,6 +544,26 @@ async function handleApi(request, env) {
     return jsonResponse({ entries: matched });
   }
 
+  if (method === 'GET' && path === '/listings') {
+    const today = todayIsoUtc();
+    const sport = url.searchParams.get('sport');
+    const role = url.searchParams.get('role');
+    let sql = "SELECT * FROM listings WHERE status = 'open' AND end_date >= ?";
+    const binds = [today];
+    if (sport && VALID_SPORTS.includes(sport)) {
+      sql += ' AND sport = ?';
+      binds.push(sport);
+    }
+    if (role && VALID_ROLES.includes(role)) {
+      sql += ' AND role = ?';
+      binds.push(role);
+    }
+    sql += ' ORDER BY start_date ASC, created_at DESC';
+    const res = await env.DB.prepare(sql).bind(...binds).all();
+    const listings = (res.results || []).map(formatListing);
+    return jsonResponse({ listings });
+  }
+
   if (method === 'POST' && path === '/listings') {
     const data = await request.json().catch(() => null);
     if (!data) return jsonResponse({ error: 'Invalid JSON body.' }, 400);
