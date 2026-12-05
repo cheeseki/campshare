@@ -524,7 +524,7 @@
             ${listing.notes ? `<p class="entry-notes">${escapeHtml(listing.notes)}</p>` : ''}
 
             <div class="entry-contact-line">
-              <strong>${escapeHtml(listing.display_name)} · ${escapeHtml(t('contactLabel'))}:</strong>
+              <strong>${listing.display_name ? `${escapeHtml(listing.display_name)} · ` : ''}${escapeHtml(t('contactLabel'))}:</strong>
               ${escapeHtml(listing.contact)}
             </div>
 
@@ -636,7 +636,7 @@
         <h4 class="card-title">${escapeHtml(other.title)}</h4>
 
         <div class="meta-row">
-          <span>👤 ${escapeHtml(other.display_name)}</span>
+          ${other.display_name ? `<span>👤 ${escapeHtml(other.display_name)}</span>` : ''}
           <span>🗓 ${fmtDateShort(other.start_date)} → ${fmtDateShort(other.end_date)}</span>
           <span>${otherIsHost ? '🛏' : '🎒'} ${escapeHtml(t(otherIsHost ? 'spotsAvailable' : 'spotsNeeded', { n: other.spots }))}</span>
           <span>💵 ${escapeHtml(priceLabel(other))}</span>
@@ -978,10 +978,6 @@
       }
       if (!startDate || !endDate || endDate <= startDate) {
         showFormError(t('errEndAfterStart'));
-        return;
-      }
-      if (!displayName) {
-        showFormError(t('errNameRequired'));
         return;
       }
       if (!contact) {

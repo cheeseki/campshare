@@ -242,9 +242,9 @@ function validatePayload(data, partial = false) {
     const contact = String(data.contact || '').trim();
     if (!contact || contact.length > 200) errors.push('Contact info is required (max 200 chars).');
   }
-  if (!partial || data.display_name !== undefined) {
-    const name = String(data.display_name || '').trim();
-    if (!name || name.length > 50) errors.push('Your name / nickname is required (max 50 chars).');
+  if (data.display_name !== undefined && data.display_name !== null) {
+    const name = String(data.display_name).trim();
+    if (name.length > 50) errors.push('Your name / nickname must be at most 50 chars.');
   }
   if (!partial) {
     const passcode = String(data.passcode || '').trim();
@@ -367,7 +367,7 @@ async function insertListingRow(db, data) {
       JSON.stringify(tags),
       String(data.notes || '').trim().slice(0, 1000),
       String(data.contact).trim(),
-      String(data.display_name).trim(),
+      String(data.display_name || '').trim(),
       passcodeHash,
       now,
       now
@@ -625,7 +625,7 @@ async function handleApi(request, env) {
           JSON.stringify(tags),
           String(merged.notes || '').trim().slice(0, 1000),
           String(merged.contact).trim(),
-          String(merged.display_name).trim(),
+          String(merged.display_name || '').trim(),
           merged.status,
           now,
           id

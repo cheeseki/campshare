@@ -336,9 +336,9 @@ class Database
       errors << 'Contact info is required (max 200 chars).' if contact.empty? || contact.length > 200
     end
 
-    if !partial || data.key?('display_name')
+    if data.key?('display_name') && !data['display_name'].nil?
       name = data['display_name'].to_s.strip
-      errors << 'Your name / nickname is required (max 50 chars).' if name.empty? || name.length > 50
+      errors << 'Your name / nickname must be at most 50 chars.' if name.length > 50
     end
 
     unless partial
