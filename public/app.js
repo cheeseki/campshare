@@ -468,7 +468,7 @@
     container.innerHTML = list.map((l) => {
       const isHost = l.role === 'host';
       const tagsHtml = (l.tags || []).map((tag) =>
-        `<span class="reason-pill">#${escapeHtml(t(`tag_${tag}`))}</span>`
+        `<span class="reason-pill">${escapeHtml(t(`tag_${tag}`))}</span>`
       ).join('');
 
       return `
@@ -664,7 +664,7 @@
       const isHost = listing.role === 'host';
       const isOpen = listing.status === 'open';
       const tagsHtml = (listing.tags || []).map((tag) =>
-        `<span class="reason-pill">#${escapeHtml(t(`tag_${tag}`))}</span>`
+        `<span class="reason-pill">${escapeHtml(t(`tag_${tag}`))}</span>`
       ).join('');
 
       let matchesBlock = '';
@@ -810,7 +810,7 @@
       : '';
 
     const sharedTagsHtml = (m.shared_tags || []).map((tag) =>
-      `<span class="reason-pill good">#${escapeHtml(t(`tag_${tag}`))}</span>`
+      `<span class="reason-pill good">${escapeHtml(t(`tag_${tag}`))}</span>`
     ).join('');
 
     return `
