@@ -167,6 +167,18 @@ class Database
     (Time.now.utc - 86_400).strftime('%Y-%m-%d')
   end
 
+  def purge_expired!
+    exec_sql("DELETE FROM listings WHERE end_date < #{sql_str(today_iso)};")
+  end
+
+  def group_has_active_entries?(group_code)
+    norm = normalize_group_code(group_code)
+    return false if norm.empty?
+    purge_expired!
+    rows = exec_sql("SELECT COUNT(*) AS c FROM listings WHERE group_code_normalized = #{sql_str(norm)};", json_output: true)
+    rows.first && rows.first['c'].to_i > 0
+  end
+
   def hash_passcode(passcode)
     salt = SecureRandom.hex(8)
     digest = Digest::SHA256.hexdigest("#{salt}:#{passcode}")
@@ -376,10 +388,17 @@ class Database
   end
 
   def create_listing(data)
+    purge_expired!
     sport = VALID_SPORTS.include?(data['sport']) ? data['sport'] : 'climbing'
     payload = data.merge('sport' => sport)
     errors = validate_payload(payload, partial: false)
     return [nil, errors] unless errors.empty?
+
+    group_code = payload['group_code'].to_s.strip
+    group_mode = data['group_mode'] == 'join' ? 'join' : 'create'
+    if !group_code.empty? && group_mode == 'create' && group_has_active_entries?(group_code)
+      return [:conflict, ["Group code \"#{group_code}\" is already active. Please choose another code, or switch to \"Join Existing Group\"."]]
+    end
 
     id = SecureRandom.hex(6)
     now = Time.now.utc.iso8601
@@ -726,12 +745,15 @@ def build_server(db, host: HOST, port: PORT)
         json_response(res, 200, { 'ok' => true, 'time' => Time.now.utc.iso8601 })
 
       when ['GET', '/locations']
+        db.purge_expired!
         json_response(res, 200, { 'locations' => db.locations_with_community })
 
       when ['GET', '/stats']
+        db.purge_expired!
         json_response(res, 200, db.stats_by_sport)
 
       when ['POST', '/lookup']
+        db.purge_expired!
         data = parse_json_body(req)
         if data.nil? || data['passcode'].to_s.strip.empty?
           json_response(res, 400, { 'error' => 'Please enter a passcode or group code.' })
@@ -745,6 +767,7 @@ def build_server(db, host: HOST, port: PORT)
         end
 
       when ['GET', '/listings']
+        db.purge_expired!
         group_param = req.query['group_code'].to_s
         listings = db.list_all(
           sport: req.query['sport'],
@@ -770,7 +793,9 @@ def build_server(db, host: HOST, port: PORT)
           next
         end
         listing, errors = db.create_listing(data)
-        if errors.any?
+        if listing == :conflict
+          json_response(res, 409, { 'error_code' => 'GROUP_CODE_TAKEN', 'group_code' => data['group_code'].to_s.strip, 'error' => errors.first })
+        elsif errors.any?
           json_response(res, 400, { 'errors' => errors, 'error' => errors.first })
         else
           matches = db.compute_matches(sport: listing['sport'], listing_id: listing['id'], group_code: listing['group_code'])

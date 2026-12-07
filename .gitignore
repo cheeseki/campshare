@@ -4,3 +4,6 @@ data/
 .wrangler/
 node_modules/
 *.log
+
+# Separate independent project (has its own Git repo)
+wheres-sendy/

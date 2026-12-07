@@ -230,6 +230,10 @@
 
           <div class="field">
             <label for="fGroupCode" data-i18n="fieldGroupCode">Private Group Code (optional)</label>
+            <div class="preset-chips" id="groupModeToggle" style="margin-bottom:8px;">
+              <button type="button" class="preset-chip active" data-group-mode="create">✨ <span data-i18n="groupModeCreate">Create New Group</span></button>
+              <button type="button" class="preset-chip" data-group-mode="join">👥 <span data-i18n="groupModeJoin">Join Existing Group</span></button>
+            </div>
             <input id="fGroupCode" type="text" maxlength="40" autocomplete="off" data-i18n-placeholder="fieldGroupCodePh" />
             <div class="field-help" data-i18n="fieldGroupCodeHelp"></div>
           </div>

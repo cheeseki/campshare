@@ -52,6 +52,7 @@
     activePasscode: '',
     entries: [],
     formRole: 'host',
+    formGroupMode: 'create',
     formSpots: 1,
     formRoomType: 'flexible',
     formTags: [...SPORT_CONFIG.climbing.defaultTags]
@@ -121,6 +122,7 @@
     if (!res.ok) {
       const err = new Error(data.error || t('errGeneric'));
       err.status = res.status;
+      err.data = data;
       throw err;
     }
     return data;
@@ -1096,11 +1098,19 @@
     document.getElementById('fEndDate').value = iso(end);
   }
 
+  function setFormGroupMode(mode) {
+    state.formGroupMode = mode === 'join' ? 'join' : 'create';
+    document.querySelectorAll('#groupModeToggle [data-group-mode]').forEach((b) =>
+      b.classList.toggle('active', b.getAttribute('data-group-mode') === state.formGroupMode)
+    );
+  }
+
   function resetPostForm() {
     document.getElementById('postForm').reset();
     state.selectedLocation = null;
     state.formSpots = 1;
     state.formRoomType = 'flexible';
+    setFormGroupMode('create');
     state.formTags = [...SPORT_CONFIG[state.sport].defaultTags];
     document.getElementById('spotsValue').textContent = '1';
     document.querySelectorAll('#roomTypeSelector .preset-chip').forEach((b) =>
@@ -1116,6 +1126,7 @@
     resetPostForm();
     if (presetGroupCode) {
       document.getElementById('fGroupCode').value = presetGroupCode;
+      setFormGroupMode('join');
     }
     updatePostRoleLabels();
     renderPostPresetsAndTags();
@@ -1290,6 +1301,12 @@
       }
     });
 
+    document.getElementById('groupModeToggle').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-group-mode]');
+      if (!btn) return;
+      setFormGroupMode(btn.getAttribute('data-group-mode'));
+    });
+
     document.getElementById('roomTypeSelector').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-room]');
       if (!btn) return;
@@ -1383,6 +1400,7 @@
         display_name: displayName,
         contact,
         group_code: groupCode,
+        group_mode: state.formGroupMode,
         passcode
       };
 
@@ -1415,7 +1433,11 @@
           }
         }).catch(() => {});
       } catch (err) {
-        showFormError(err.message);
+        if (err.data && err.data.error_code === 'GROUP_CODE_TAKEN') {
+          showFormError(t('errGroupCodeTaken', { code: err.data.group_code || groupCode }));
+        } else {
+          showFormError(err.message);
+        }
       } finally {
         submitBtn.disabled = false;
         submitBtn.textContent = t('submitPostBtn');

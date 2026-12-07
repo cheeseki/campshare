@@ -61,6 +61,15 @@ const LOCATION_CATALOG = {
 };
 
 let initPromise = null;
+let lastPurgeAt = 0;
+
+async function purgeExpired(db, force = false) {
+  const now = Date.now();
+  if (!force && now - lastPurgeAt < 60000) return;
+  lastPurgeAt = now;
+  const cutoff = todayIsoUtc();
+  await db.prepare('DELETE FROM listings WHERE end_date < ?').bind(cutoff).run();
+}
 
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
@@ -505,6 +514,7 @@ async function handleApi(request, env) {
   }
 
   await ensureInitialized(env.DB);
+  await purgeExpired(env.DB);
 
   if (method === 'GET' && path === '/locations') {
     const today = todayIsoUtc();
@@ -628,6 +638,26 @@ async function handleApi(request, env) {
     const errors = validatePayload(payload, false);
     if (errors.length) {
       return jsonResponse({ errors, error: errors[0] }, 400);
+    }
+
+    const groupCode = String(payload.group_code || '').trim();
+    const groupMode = data.group_mode === 'join' ? 'join' : 'create';
+    if (groupCode && groupMode === 'create') {
+      await purgeExpired(env.DB, true);
+      const existingGroup = await env.DB
+        .prepare('SELECT COUNT(*) AS c FROM listings WHERE group_code_normalized = ?')
+        .bind(normalizeGroupCode(groupCode))
+        .first();
+      if (existingGroup && Number(existingGroup.c) > 0) {
+        return jsonResponse(
+          {
+            error_code: 'GROUP_CODE_TAKEN',
+            group_code: groupCode,
+            error: `Group code "${groupCode}" is already active. Please choose another code, or switch to "Join Existing Group".`
+          },
+          409
+        );
+      }
     }
 
     const listing = await insertListingRow(env.DB, payload);
