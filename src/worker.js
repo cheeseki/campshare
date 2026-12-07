@@ -117,6 +117,29 @@ function normalizeGroupCode(code) {
   return String(code || '').trim().toLowerCase();
 }
 
+function normalizeListingUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (s.length > 500) return null;
+  let candidate = s;
+  if (!/^https?:\/\//i.test(candidate)) {
+    if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) return null;
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(candidate)) {
+      candidate = `https://${candidate}`;
+    } else {
+      return null;
+    }
+  }
+  try {
+    const u = new URL(candidate);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (!u.hostname || !u.hostname.includes('.')) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+
 function canonicalLocationName(sport, loc) {
   const norm = normalizeLocation(loc);
   if (!norm) return null;
@@ -195,6 +218,7 @@ function formatListing(row) {
     price_per_night: row.price_per_night === null || row.price_per_night === undefined ? null : Number(row.price_per_night),
     room_type: row.room_type,
     tags,
+    listing_url: row.listing_url || '',
     notes: row.notes || '',
     contact: row.contact,
     display_name: row.display_name,
@@ -264,6 +288,11 @@ function validatePayload(data, partial = false) {
     const gc = String(data.group_code).trim();
     if (gc.length > 0 && (gc.length < 3 || gc.length > 40)) {
       errors.push('Group code must be 3–40 characters (or leave blank for public).');
+    }
+  }
+  if (data.listing_url !== undefined && data.listing_url !== null && String(data.listing_url).trim() !== '') {
+    if (normalizeListingUrl(data.listing_url) === null) {
+      errors.push('Listing link must be a valid http(s) URL (e.g. https://www.airbnb.com/rooms/...).');
     }
   }
   if (!partial) {
@@ -364,6 +393,7 @@ async function insertListingRow(db, data) {
   const crag = String(data.crag).trim();
   const groupCode = String(data.group_code || '').trim();
   const groupCodeNorm = normalizeGroupCode(groupCode);
+  const listingUrl = normalizeListingUrl(data.listing_url) || '';
   const price =
     data.price_per_night === null || data.price_per_night === undefined || String(data.price_per_night).trim() === ''
       ? null
@@ -374,9 +404,9 @@ async function insertListingRow(db, data) {
     .prepare(
       `INSERT INTO listings (
         id, sport, role, title, crag, crag_normalized, start_date, end_date, spots,
-        price_per_night, room_type, tags, notes, contact, display_name,
+        price_per_night, room_type, tags, listing_url, notes, contact, display_name,
         group_code, group_code_normalized, passcode_hash, status, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`
     )
     .bind(
       id,
@@ -391,6 +421,7 @@ async function insertListingRow(db, data) {
       price,
       roomType,
       JSON.stringify(tags),
+      listingUrl,
       String(data.notes || '').trim().slice(0, 1000),
       String(data.contact).trim(),
       String(data.display_name || '').trim(),
@@ -424,6 +455,7 @@ async function ensureInitialized(db) {
             price_per_night INTEGER,
             room_type TEXT NOT NULL DEFAULT 'flexible',
             tags TEXT NOT NULL DEFAULT '[]',
+            listing_url TEXT NOT NULL DEFAULT '',
             notes TEXT NOT NULL DEFAULT '',
             contact TEXT NOT NULL,
             display_name TEXT NOT NULL,
@@ -445,6 +477,10 @@ async function ensureInitialized(db) {
       if (!cols.has('group_code_normalized')) {
         await db.prepare("ALTER TABLE listings ADD COLUMN group_code_normalized TEXT NOT NULL DEFAULT ''").run();
       }
+      if (!cols.has('listing_url')) {
+        await db.prepare("ALTER TABLE listings ADD COLUMN listing_url TEXT NOT NULL DEFAULT ''").run();
+      }
+      await db.prepare("UPDATE listings SET group_code_normalized = LOWER(TRIM(group_code)) WHERE TRIM(group_code) != '' AND group_code_normalized != LOWER(TRIM(group_code))").run();
 
       await db.prepare('CREATE INDEX IF NOT EXISTS idx_listings_sport_status ON listings(sport, status)').run();
       await db.prepare('CREATE INDEX IF NOT EXISTS idx_listings_sport_status_end ON listings(sport, status, end_date)').run();
@@ -461,8 +497,10 @@ async function ensureInitialized(db) {
 async function computeMatches(db, { sport = null, listingId = null, groupCode = '' } = {}) {
   const today = todayIsoUtc();
   const groupNorm = normalizeGroupCode(groupCode);
-  let sql = "SELECT * FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = ?";
-  const binds = [today, groupNorm];
+  let sql = groupNorm
+    ? "SELECT * FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = ?"
+    : "SELECT * FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = '' AND TRIM(group_code) = ''";
+  const binds = groupNorm ? [today, groupNorm] : [today];
   if (sport && VALID_SPORTS.includes(sport)) {
     sql += ' AND sport = ?';
     binds.push(sport);
@@ -522,7 +560,7 @@ async function handleApi(request, env) {
       climbing: LOCATION_CATALOG.climbing.map((x) => ({ ...x })),
       ski: LOCATION_CATALOG.ski.map((x) => ({ ...x }))
     };
-    const res = await env.DB.prepare("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = ''")
+    const res = await env.DB.prepare("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = '' AND TRIM(group_code) = ''")
       .bind(today)
       .all();
     for (const row of res.results || []) {
@@ -545,7 +583,7 @@ async function handleApi(request, env) {
 
   if (method === 'GET' && path === '/stats') {
     const today = todayIsoUtc();
-    const res = await env.DB.prepare("SELECT sport, role, COUNT(*) AS c FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = '' GROUP BY sport, role")
+    const res = await env.DB.prepare("SELECT sport, role, COUNT(*) AS c FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = '' AND TRIM(group_code) = '' GROUP BY sport, role")
       .bind(today)
       .all();
     const stats = {
@@ -613,8 +651,10 @@ async function handleApi(request, env) {
     const sport = url.searchParams.get('sport');
     const role = url.searchParams.get('role');
     const groupParam = normalizeGroupCode(url.searchParams.get('group_code') || '');
-    let sql = "SELECT * FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = ?";
-    const binds = [today, groupParam];
+    let sql = groupParam
+      ? "SELECT * FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = ?"
+      : "SELECT * FROM listings WHERE status = 'open' AND end_date >= ? AND group_code_normalized = '' AND TRIM(group_code) = ''";
+    const binds = groupParam ? [today, groupParam] : [today];
     if (sport && VALID_SPORTS.includes(sport)) {
       sql += ' AND sport = ?';
       binds.push(sport);
@@ -695,6 +735,7 @@ async function handleApi(request, env) {
         price_per_night: data.price_per_night !== undefined ? data.price_per_night : existing.price_per_night,
         room_type: data.room_type !== undefined ? data.room_type : existing.room_type,
         tags: data.tags !== undefined ? data.tags : existing.tags,
+        listing_url: data.listing_url !== undefined ? data.listing_url : existing.listing_url,
         notes: data.notes !== undefined ? data.notes : existing.notes,
         contact: data.contact !== undefined ? data.contact : existing.contact,
         display_name: data.display_name !== undefined ? data.display_name : existing.display_name,
@@ -708,6 +749,7 @@ async function handleApi(request, env) {
         ? [...new Set(merged.tags.map(String).filter((t) => VALID_TAGS.includes(t)))]
         : [];
       const crag = String(merged.crag).trim();
+      const listingUrl = normalizeListingUrl(merged.listing_url) || '';
       const price =
         merged.price_per_night === null || merged.price_per_night === undefined || String(merged.price_per_night).trim() === ''
           ? null
@@ -718,7 +760,7 @@ async function handleApi(request, env) {
         .prepare(
           `UPDATE listings SET
             title = ?, crag = ?, crag_normalized = ?, start_date = ?, end_date = ?,
-            spots = ?, price_per_night = ?, room_type = ?, tags = ?, notes = ?,
+            spots = ?, price_per_night = ?, room_type = ?, tags = ?, listing_url = ?, notes = ?,
             contact = ?, display_name = ?, status = ?, updated_at = ?
            WHERE id = ?`
         )
@@ -732,6 +774,7 @@ async function handleApi(request, env) {
           price,
           merged.room_type,
           JSON.stringify(tags),
+          listingUrl,
           String(merged.notes || '').trim().slice(0, 1000),
           String(merged.contact).trim(),
           String(merged.display_name || '').trim(),

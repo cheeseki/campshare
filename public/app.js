@@ -78,6 +78,70 @@
       .replace(/'/g, '&#39;');
   }
 
+  function normalizeListingUrl(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (s.length > 500) return null;
+    let candidate = s;
+    if (!/^https?:\/\//i.test(candidate)) {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) return null;
+      if (/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#].*)?$/i.test(candidate)) {
+        candidate = `https://${candidate}`;
+      } else {
+        return null;
+      }
+    }
+    try {
+      const u = new URL(candidate);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+      if (!u.hostname || !u.hostname.includes('.')) return null;
+      return u.toString();
+    } catch {
+      return null;
+    }
+  }
+
+  function renderListingUrlButton(rawUrl) {
+    const safeUrl = normalizeListingUrl(rawUrl);
+    if (!safeUrl) return '';
+    let host = '';
+    try {
+      host = new URL(safeUrl).hostname.toLowerCase();
+    } catch {
+      host = '';
+    }
+    let icon = '🔗';
+    let labelKey = 'openListingLinkBtn';
+    if (host.includes('airbnb')) {
+      icon = '🏠';
+      labelKey = 'openAirbnbLinkBtn';
+    } else if (host.includes('vrbo')) {
+      icon = '🏡';
+      labelKey = 'openVrboLinkBtn';
+    } else if (
+      host.includes('booking.com') ||
+      host.includes('hotels.com') ||
+      host.includes('expedia') ||
+      host.includes('marriott') ||
+      host.includes('hilton') ||
+      host.includes('hyatt') ||
+      host.includes('ihg.com') ||
+      host.includes('agoda') ||
+      host.includes('trip.com')
+    ) {
+      icon = '🏨';
+      labelKey = 'openHotelLinkBtn';
+    }
+    return `
+      <div class="listing-link-row">
+        <a class="btn-listing-link" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">
+          <span>${icon} ${escapeHtml(t(labelKey))}</span>
+          <span class="link-ext-arrow" aria-hidden="true">↗</span>
+        </a>
+      </div>
+    `;
+  }
+
   function fmtDateShort(iso) {
     if (!iso) return '';
     const parts = iso.split('-');
@@ -362,7 +426,10 @@
         qs.set('group_code', state.browseGroupCode);
       }
       const res = await api(`/api/listings?${qs.toString()}`);
-      state.browseListings = res.listings || [];
+      const rawListings = res.listings || [];
+      state.browseListings = state.browseGroupCode
+        ? rawListings
+        : rawListings.filter((l) => !String(l.group_code || '').trim());
       updateBrowseHeader();
       renderBrowseList();
       if (showToastMsg) showToast(t('toastRefreshed'));
@@ -518,6 +585,7 @@
           </div>
 
           ${l.notes ? `<p class="notes-text">${escapeHtml(l.notes)}</p>` : ''}
+          ${renderListingUrlButton(l.listing_url)}
           ${tagsHtml ? `<div class="reason-row">${tagsHtml}</div>` : ''}
 
           <div class="contact-box">
@@ -782,6 +850,7 @@
             </div>
 
             ${listing.notes ? `<p class="entry-notes">${escapeHtml(listing.notes)}</p>` : ''}
+            ${renderListingUrlButton(listing.listing_url)}
 
             <div class="entry-contact-line">
               <strong>${listing.display_name ? `${escapeHtml(listing.display_name)} · ` : ''}${escapeHtml(t('contactLabel'))}:</strong>
@@ -921,6 +990,7 @@
         </div>
 
         ${other.notes ? `<p class="notes-text">${escapeHtml(other.notes)}</p>` : ''}
+        ${renderListingUrlButton(other.listing_url)}
 
         <div class="contact-box">
           <div class="contact-box-label">${escapeHtml(t('contactLabel'))}</div>
@@ -1007,6 +1077,10 @@
           </div>
         </div>
         <div class="field">
+          <label for="eListingUrl">${escapeHtml(t('fieldListingUrl'))}</label>
+          <input id="eListingUrl" type="text" inputmode="url" maxlength="500" value="${escapeHtml(listing.listing_url || '')}" placeholder="${escapeHtml(t('fieldListingUrlPh'))}" />
+        </div>
+        <div class="field">
           <label for="eContact">${escapeHtml(t('fieldContact'))}</label>
           <input id="eContact" type="text" value="${escapeHtml(listing.contact)}" required />
         </div>
@@ -1028,6 +1102,13 @@
       e.preventDefault();
       errEl.style.display = 'none';
       const priceRaw = document.getElementById('ePrice').value.trim();
+      const rawListingUrl = document.getElementById('eListingUrl').value.trim();
+      const listingUrl = normalizeListingUrl(rawListingUrl);
+      if (rawListingUrl && listingUrl === null) {
+        errEl.textContent = t('errInvalidListingUrl');
+        errEl.style.display = 'block';
+        return;
+      }
       const payload = {
         passcode: getPasscode(),
         title: document.getElementById('eTitle').value.trim(),
@@ -1036,6 +1117,7 @@
         end_date: document.getElementById('eEnd').value,
         spots: Number(document.getElementById('eSpots').value),
         price_per_night: priceRaw === '' ? null : Number(priceRaw),
+        listing_url: listingUrl || '',
         contact: document.getElementById('eContact').value.trim(),
         notes: document.getElementById('eNotes').value.trim()
       };
@@ -1347,6 +1429,8 @@
         ? state.selectedLocation.name
         : document.getElementById('fCrag').value.trim();
       const displayName = document.getElementById('fDisplayName').value.trim();
+      const rawListingUrl = document.getElementById('fListingUrl').value.trim();
+      const listingUrl = normalizeListingUrl(rawListingUrl);
       const contact = document.getElementById('fContact').value.trim();
       const groupCode = document.getElementById('fGroupCode').value.trim();
       const passcode = document.getElementById('fPasscode').value.trim();
@@ -1361,6 +1445,10 @@
       }
       if (!startDate || !endDate || endDate <= startDate) {
         showFormError(t('errEndAfterStart'));
+        return;
+      }
+      if (rawListingUrl && listingUrl === null) {
+        showFormError(t('errInvalidListingUrl'));
         return;
       }
       if (!contact) {
@@ -1396,6 +1484,7 @@
         price_per_night: priceRaw === '' ? null : Number(priceRaw),
         room_type: state.formRoomType,
         tags: state.formTags,
+        listing_url: listingUrl || '',
         notes: document.getElementById('fNotes').value.trim(),
         display_name: displayName,
         contact,

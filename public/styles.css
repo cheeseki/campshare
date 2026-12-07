@@ -418,6 +418,40 @@ html, body {
   border-top: 1px solid #f0ebe2;
 }
 
+.listing-link-row {
+  margin: 10px 0 11px;
+}
+
+.btn-listing-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 14px;
+  border-radius: 11px;
+  border: 1.5px solid var(--accent);
+  background: #fff;
+  color: var(--accent-dark);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.08s ease;
+}
+
+.btn-listing-link:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+.btn-listing-link:active {
+  transform: scale(0.98);
+}
+
+.link-ext-arrow {
+  font-size: 13px;
+  line-height: 1;
+}
+
 .group-quick-actions {
   display: flex;
   flex-wrap: wrap;

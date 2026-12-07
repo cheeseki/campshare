@@ -10,6 +10,7 @@ require 'digest'
 require 'securerandom'
 require 'fileutils'
 require 'socket'
+require 'uri'
 
 ROOT_DIR = File.expand_path(__dir__)
 PUBLIC_DIR = File.join(ROOT_DIR, 'public')
@@ -133,6 +134,7 @@ class Database
         price_per_night INTEGER,
         room_type TEXT NOT NULL DEFAULT 'flexible',
         tags TEXT NOT NULL DEFAULT '[]',
+        listing_url TEXT NOT NULL DEFAULT '',
         notes TEXT NOT NULL DEFAULT '',
         contact TEXT NOT NULL,
         display_name TEXT NOT NULL,
@@ -157,6 +159,10 @@ class Database
     unless cols.include?('group_code_normalized')
       exec_sql("ALTER TABLE listings ADD COLUMN group_code_normalized TEXT NOT NULL DEFAULT '';")
     end
+    unless cols.include?('listing_url')
+      exec_sql("ALTER TABLE listings ADD COLUMN listing_url TEXT NOT NULL DEFAULT '';")
+    end
+    exec_sql("UPDATE listings SET group_code_normalized = LOWER(TRIM(group_code)) WHERE TRIM(group_code) != '' AND group_code_normalized != LOWER(TRIM(group_code));")
     exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_sport_status ON listings(sport, status);')
     exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_sport_status_end ON listings(sport, status, end_date);')
     exec_sql('CREATE INDEX IF NOT EXISTS idx_listings_end_date ON listings(end_date);')
@@ -201,13 +207,34 @@ class Database
     code.to_s.strip.downcase
   end
 
+  def normalize_listing_url(raw)
+    s = raw.to_s.strip
+    return '' if s.empty?
+    return nil if s.length > 500
+    candidate = s
+    unless candidate.match?(/\Ahttps?:\/\//i)
+      return nil if candidate.match?(/\A[a-z][a-z0-9+.-]*:/i)
+      if candidate.match?(/\A[a-z0-9-]+(\.[a-z0-9-]+)+([\/?#].*)?\z/i)
+        candidate = "https://#{candidate}"
+      else
+        return nil
+      end
+    end
+    uri = URI.parse(candidate)
+    return nil unless %w[http https].include?(uri.scheme&.downcase)
+    return nil if uri.host.nil? || !uri.host.include?('.')
+    uri.to_s
+  rescue URI::InvalidURIError
+    nil
+  end
+
   def locations_with_community
     catalog = {
       'climbing' => LOCATION_CATALOG['climbing'].map(&:dup),
       'ski' => LOCATION_CATALOG['ski'].map(&:dup)
     }
 
-    rows = exec_sql("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= #{sql_str(today_iso)} AND group_code_normalized = '';", json_output: true)
+    rows = exec_sql("SELECT DISTINCT sport, crag FROM listings WHERE status = 'open' AND end_date >= #{sql_str(today_iso)} AND group_code_normalized = '' AND TRIM(group_code) = '';", json_output: true)
     rows.each do |r|
       sp = r['sport'] || 'climbing'
       next unless catalog.key?(sp)
@@ -248,6 +275,7 @@ class Database
       'price_per_night' => row['price_per_night'].nil? ? nil : row['price_per_night'].to_i,
       'room_type' => row['room_type'],
       'tags' => tags,
+      'listing_url' => row['listing_url'].to_s,
       'notes' => row['notes'],
       'contact' => row['contact'],
       'display_name' => row['display_name'],
@@ -267,7 +295,14 @@ class Database
   def list_all(sport: nil, role: nil, crag: nil, status: nil, q: nil, group_code: '', include_expired: false, all_groups: false)
     clauses = []
     clauses << "end_date >= #{sql_str(today_iso)}" unless include_expired
-    clauses << "group_code_normalized = #{sql_str(normalize_group_code(group_code))}" unless all_groups
+    unless all_groups
+      norm_gc = normalize_group_code(group_code)
+      if norm_gc.empty?
+        clauses << "group_code_normalized = '' AND TRIM(group_code) = ''"
+      else
+        clauses << "group_code_normalized = #{sql_str(norm_gc)}"
+      end
+    end
     clauses << "sport = #{sql_str(sport)}" if sport && VALID_SPORTS.include?(sport)
     clauses << "role = #{sql_str(role)}" if role && VALID_ROLES.include?(role)
     clauses << "status = #{sql_str(status)}" if status && VALID_STATUSES.include?(status)
@@ -283,7 +318,7 @@ class Database
     where_sql = clauses.empty? ? '' : "WHERE #{clauses.join(' AND ')}"
     rows = exec_sql(<<~SQL, json_output: true)
       SELECT id, sport, role, title, crag, start_date, end_date, spots, price_per_night,
-             room_type, tags, notes, contact, display_name, group_code, status, created_at, updated_at
+             room_type, tags, listing_url, notes, contact, display_name, group_code, status, created_at, updated_at
       FROM listings
       #{where_sql}
       ORDER BY CASE WHEN status = 'open' THEN 0 ELSE 1 END, start_date ASC, created_at DESC;
@@ -292,7 +327,7 @@ class Database
   end
 
   def find_by_id(id, include_secret: false)
-    cols = 'id, sport, role, title, crag, start_date, end_date, spots, price_per_night, room_type, tags, notes, contact, display_name, group_code, status, created_at, updated_at'
+    cols = 'id, sport, role, title, crag, start_date, end_date, spots, price_per_night, room_type, tags, listing_url, notes, contact, display_name, group_code, status, created_at, updated_at'
     cols = "#{cols}, passcode_hash" if include_secret
     rows = exec_sql("SELECT #{cols} FROM listings WHERE id = #{sql_str(id)} LIMIT 1;", json_output: true)
     return nil if rows.empty?
@@ -374,6 +409,12 @@ class Database
       end
     end
 
+    if data.key?('listing_url') && !data['listing_url'].nil? && !data['listing_url'].to_s.strip.empty?
+      if normalize_listing_url(data['listing_url']).nil?
+        errors << 'Listing link must be a valid http(s) URL (e.g. https://www.airbnb.com/rooms/...).'
+      end
+    end
+
     unless partial
       passcode = data['passcode'].to_s.strip
       gc = data['group_code'].to_s.strip
@@ -407,12 +448,13 @@ class Database
     crag = payload['crag'].to_s.strip
     group_code = payload['group_code'].to_s.strip
     group_code_norm = normalize_group_code(group_code)
+    listing_url = normalize_listing_url(payload['listing_url']) || ''
     price = payload['price_per_night'].to_s.strip.empty? ? nil : Integer(payload['price_per_night'])
 
     exec_sql(<<~SQL)
       INSERT INTO listings (
         id, sport, role, title, crag, crag_normalized, start_date, end_date, spots,
-        price_per_night, room_type, tags, notes, contact, display_name,
+        price_per_night, room_type, tags, listing_url, notes, contact, display_name,
         group_code, group_code_normalized, passcode_hash, status, created_at, updated_at
       ) VALUES (
         #{sql_str(id)},
@@ -427,6 +469,7 @@ class Database
         #{sql_int(price)},
         #{sql_str(room_type)},
         #{sql_str(JSON.generate(tags))},
+        #{sql_str(listing_url)},
         #{sql_str(payload['notes'].to_s.strip[0, 1000])},
         #{sql_str(payload['contact'].to_s.strip)},
         #{sql_str(payload['display_name'].to_s.strip)},
@@ -461,6 +504,7 @@ class Database
       'price_per_night' => data.key?('price_per_night') ? data['price_per_night'] : existing['price_per_night'],
       'room_type' => data.key?('room_type') ? data['room_type'] : existing['room_type'],
       'tags' => data.key?('tags') ? data['tags'] : existing['tags'],
+      'listing_url' => data.key?('listing_url') ? data['listing_url'] : existing['listing_url'],
       'notes' => data.key?('notes') ? data['notes'] : existing['notes'],
       'contact' => data.key?('contact') ? data['contact'] : existing['contact'],
       'display_name' => data.key?('display_name') ? data['display_name'] : existing['display_name'],
@@ -472,6 +516,7 @@ class Database
 
     tags = Array(merged['tags']).map(&:to_s).select { |t| VALID_TAGS.include?(t) }.uniq
     crag = merged['crag'].to_s.strip
+    listing_url = normalize_listing_url(merged['listing_url']) || ''
     price = merged['price_per_night'].to_s.strip.empty? ? nil : Integer(merged['price_per_night'])
     now = Time.now.utc.iso8601
 
@@ -486,6 +531,7 @@ class Database
         price_per_night = #{sql_int(price)},
         room_type = #{sql_str(merged['room_type'])},
         tags = #{sql_str(JSON.generate(tags))},
+        listing_url = #{sql_str(listing_url)},
         notes = #{sql_str(merged['notes'].to_s.strip[0, 1000])},
         contact = #{sql_str(merged['contact'].to_s.strip)},
         display_name = #{sql_str(merged['display_name'].to_s.strip)},
@@ -656,7 +702,7 @@ class Database
 
     rows = exec_sql(<<~SQL, json_output: true)
       SELECT id, sport, role, title, crag, start_date, end_date, spots, price_per_night,
-             room_type, tags, notes, contact, display_name, group_code, passcode_hash, status, created_at, updated_at
+             room_type, tags, listing_url, notes, contact, display_name, group_code, passcode_hash, status, created_at, updated_at
       FROM listings
       WHERE end_date >= #{sql_str(today_iso)}
       ORDER BY created_at DESC;
@@ -817,8 +863,9 @@ def build_server(db, host: HOST, port: PORT)
           case req.request_method
           when 'GET'
             listing = db.find_by_id(id)
-            if listing
-              matches = db.compute_matches(sport: listing['sport'], listing_id: id)
+            req_gc = db.normalize_group_code(req.query['group_code'])
+            if listing && (listing['group_code'].to_s.strip.empty? || db.normalize_group_code(listing['group_code']) == req_gc)
+              matches = db.compute_matches(sport: listing['sport'], listing_id: id, group_code: listing['group_code'])
               listing['match_count'] = matches.length
               json_response(res, 200, { 'listing' => listing, 'matches' => matches })
             else
@@ -861,8 +908,9 @@ def build_server(db, host: HOST, port: PORT)
         elsif path =~ %r{^/listings/([a-f0-9]+)/matches$} && req.request_method == 'GET'
           id = Regexp.last_match(1)
           listing = db.find_by_id(id)
-          if listing
-            matches = db.compute_matches(sport: listing['sport'], listing_id: id)
+          req_gc = db.normalize_group_code(req.query['group_code'])
+          if listing && (listing['group_code'].to_s.strip.empty? || db.normalize_group_code(listing['group_code']) == req_gc)
+            matches = db.compute_matches(sport: listing['sport'], listing_id: id, group_code: listing['group_code'])
             json_response(res, 200, { 'listing' => listing, 'matches' => matches })
           else
             json_response(res, 404, { 'error' => 'Listing not found.' })
